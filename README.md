@@ -27,6 +27,7 @@ O Braz procura versões novas aqui no GitHub, baixa, confere a assinatura do arq
 ## O que ele faz
 
 - Conversa por texto ou por voz: Ctrl+Alt+B ou "E aí, Braz" (ligue em Configurações > Voz)
+- Pode ser interrompido: chame "E aí, Braz" enquanto ele trabalha ou fala, e ele para e ouve você
 - Música, volume, clima, notícias, cotações, contas e tradução
 - Tarefas, lembretes, hábitos, timers, rotinas e memória
 - Grava a tela, cria imagens, guarda arquivos na gaveta e verifica a saúde do PC

@@ -20,6 +20,7 @@ import conexoes
 import dados
 import extras
 import ia_local
+import parada
 import servicos
 
 PROVEDORES = {
@@ -643,15 +644,18 @@ def _vale_trocar(e):
 def _tentar(instrucoes, historico, pergunta, anexos, pesquisa, ferramentas, esforco, passos):
     lista, feitas = candidatos(), []
     for i, (provedor, modelo) in enumerate(lista):
+        parada.conferir()
         cliente = _cliente(provedor)
         aviso = f"\n[Já feito neste pedido, não repita: {'; '.join(feitas)}]" if feitas else ""
         try:
-            if provedor == "claude":
-                return _perguntar_claude(cliente, modelo, instrucoes, historico, pergunta, anexos, pesquisa, ferramentas, esforco, passos)
-            if provedor == "openai":
-                return _perguntar_openai(cliente, modelo, instrucoes, historico, pergunta, anexos, pesquisa, ferramentas, esforco, passos)
-            return _perguntar_compativel(cliente, provedor, modelo, instrucoes, historico, pergunta + aviso, anexos, ferramentas, passos, feitas)
+            with parada.ao_parar(cliente.close):  # corta a conexão, e a IA para de escrever
+                if provedor == "claude":
+                    return _perguntar_claude(cliente, modelo, instrucoes, historico, pergunta, anexos, pesquisa, ferramentas, esforco, passos)
+                if provedor == "openai":
+                    return _perguntar_openai(cliente, modelo, instrucoes, historico, pergunta, anexos, pesquisa, ferramentas, esforco, passos)
+                return _perguntar_compativel(cliente, provedor, modelo, instrucoes, historico, pergunta + aviso, anexos, ferramentas, passos, feitas)
         except openai.APIError as e:
+            parada.conferir()
             if i == len(lista) - 1 or not _vale_trocar(e):
                 raise
 
@@ -692,7 +696,8 @@ def _perguntar_claude(cliente, modelo, instrucoes, historico, pergunta, anexos, 
     if modelo != "claude-haiku-5-5":  # o Haiku não tem modelo reserva no servidor
         extras = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
 
-    final = cliente.beta.messages.tool_runner(
+    final = None
+    for final in cliente.beta.messages.tool_runner(
         model=modelo,
         max_tokens=16000,
         system=instrucoes,
@@ -702,7 +707,8 @@ def _perguntar_claude(cliente, modelo, instrucoes, historico, pergunta, anexos, 
         output_config={"effort": esforco},
         max_iterations=passos,
         **extras,
-    ).until_done()
+    ):
+        parada.conferir()  # antes de usar as ferramentas pedidas
 
     resposta = "".join(b.text for b in final.content if b.type == "text").strip()
     if final.stop_reason == "refusal":
@@ -716,6 +722,7 @@ def _perguntar_claude(cliente, modelo, instrucoes, historico, pergunta, anexos, 
 
 def _executar(nome, argumentos, disponiveis):
     """Devolve (texto, imagens em data URL)."""
+    parada.conferir()
     try:
         ferramenta = next((f for f in disponiveis if f.name == nome), None)
         if ferramenta is None:

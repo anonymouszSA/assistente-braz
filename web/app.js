@@ -342,8 +342,7 @@ function balao(de, texto, erro) {
   while ($("papoCurto").children.length > 12) $("papoCurto").firstChild.remove();
 }
 function limpar() {
-  geracao++; calar(); jornal = null;
-  if (fase === "pensando") mudar("parado");
+  interromper(); geracao++; interrompida = -1;
   conversa = null; todos(".papo").forEach(p => p.replaceChildren());
 }
 async function abrirConversa(id) {
@@ -375,15 +374,16 @@ async function enviar(texto, porVoz = false) {
   balao("voce", pergunta);
   $("mDito").textContent = pergunta; $("mResp").textContent = "";
   $("texto").value = "";
-  mudar("pensando", fazendo(texto));
+  mudar("pensando", fazendo(texto)); vigiar();
+  const pedido = pedidoAtual = crypto.randomUUID();
   let r;
   const olho = setInterval(() => acompanhar(g), 600);
-  try { r = await api("mensagem", {texto, conversa, anexos: mandar}); }
+  try { r = await api("mensagem", {texto, conversa, pedido, anexos: mandar}); }
   catch (e) { r = {resposta: e instanceof TypeError ? "O Braz foi encerrado. Abra o aplicativo de novo." : e.message, origem: "erro", conversa}; }
   clearInterval(olho);
-  if (atual === "vPedido") voltarDoPedido();
+  if (g === geracao && atual === "vPedido") voltarDoPedido();
   await atualizar().catch(() => {});
-  if (g !== geracao) return;
+  if (g !== geracao) { if (interrompida === g && !conversa) conversa = r.conversa; return; }
   conversa = r.conversa;
   balao("braz", r.resposta, r.origem === "erro");
   $("mResp").textContent = r.resposta;
@@ -394,7 +394,7 @@ async function enviar(texto, porVoz = false) {
   if (r.cartao?.secao === "modo") return dizer(r.resposta, () => ouvir("comando"));
   if (r.origem === "erro") expressar("chorando", 3500);
   const segue = querSeguir() && r.origem !== "erro" && (!visual || ["relogio", "clima", "dado", "timer", "tarefas", "imagem"].includes(r.cartao.tipo)) && !/^(obrigad|valeu|par[ae]|chega|tchau|nada|sil[eê]ncio)/i.test(texto);
-  dizer(r.resposta, porVoz && (r.resposta.trim().endsWith("?") || segue) ? async () => { if (visual && !aberto) { await espera(3500); if (g !== geracao || fase !== "parado" || rec) return; } ouvir("comando"); } : () => { if (!aberto) porUmTempo(visual ? 5000 : 1800); vigiar(); }, visual);
+  dizer(r.resposta, porVoz && (r.resposta.trim().endsWith("?") || segue) ? async () => { if (visual && !aberto) { await espera(3500); if (g !== geracao || !["parado", "vigiando"].includes(fase) || modo === "comando") return; } ouvir("comando"); } : () => { if (!aberto) porUmTempo(visual ? 5000 : 1800); vigiar(); }, visual);
 }
 
 /* ---------- autorização ---------- */
@@ -439,9 +439,9 @@ const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null, modo = null, tropecos = 0;
 const querSeguir = () => pref("seguir") ?? !!est?.sempre_ouvir;
 /* O que veio depois de “E aí, Braz”; null se não chamou. Com a saudação, aceita também “Brasil”, que o reconhecimento confunde. */
-function chamou(t) {
-  const m = t.match(/(?:^|\s)(?:e+\s*a[ií]|ia[ií]|ei|hey|oi|ol[aá]|ok)[\s,.!?]+(?:br[aá][sz]|brais|brasil)(?![\wà-ú])[\s,.!?]*(.*)$/i) || t.match(/(?:^|\s)br[aá][sz](?![\wà-ú])[\s,.!?]*(.*)$/i);
-  return m && m[1].trim();
+function chamou(t, soSaudacao) {
+  const m = t.match(/(?:^|\s)(?:e+\s*a[ií]|ia[ií]|ei|hey|oi|ol[aá]|ok)[\s,.!?]+(?:br[aá][sz]|brais|brasil)(?![\wà-ú])[\s,.!?]*(.*)$/i) || !soSaudacao && t.match(/(?:^|\s)br[aá][sz](?![\wà-ú])[\s,.!?]*(.*)$/i);
+  return m ? m[1].trim() : null;
 }
 const ESCUTA = {ouvindo: "● Ouvindo pelo microfone.", network: "Sem contato com o serviço de voz da Microsoft. Vou tentando de novo.", "audio-capture": "Nenhum microfone encontrado. Vou tentando de novo.", "not-allowed": "O microfone está bloqueado.", "service-not-allowed": "O Edge não liberou o reconhecimento de voz."};
 let escutaAgora = "";
@@ -450,9 +450,10 @@ function escuta(como) {
   escutaAgora = como; $("escuta").textContent = est?.sempre_ouvir ? ESCUTA[como] || "A escuta falhou: " + como : "";
   api("voz", {estado: como}).catch(() => {});
 }
-function atender(pedido) {
+function atender(pedido, interrompeu) {
   api("aquecer", {}).catch(() => {});
   if (pedido) return enviar(pedido, true);
+  if (interrompeu) return ouvir("comando");
   expressar("feliz", 1500);
   if (pref("falar") ?? true) dizer(["E aí! Pode falar.", "Oi! Diga.", "Fala comigo."][Math.floor(Math.random() * 3)], () => ouvir("comando"));
   else ouvir("comando");
@@ -461,7 +462,7 @@ function ouvir(m) {
   if (!Rec) return m === "comando" && falhar("Esta janela não reconhece voz. Abra o Braz pelo Microsoft Edge.");
   pararOuvir();
   const r = rec = new Rec();
-  let feito = "", falhou = false;
+  let feito = "", falhou = false, parei = false, demora = 0;
   modo = m; r.lang = "pt-BR"; r.interimResults = true; r.continuous = m === "vigia";
   r.onresult = ev => {
     if (r !== rec) return;
@@ -470,11 +471,19 @@ function ouvir(m) {
     if (m === "comando") {
       falaNaIlha("ouvindo", tudo); $("mDito").textContent = $("sitTexto").textContent = tudo;
       if (final) { feito = tudo; r.stop(); }
-    } else if (final) {
-      tropecos = 0;
-      const pedido = chamou(tudo);
-      if (pedido !== null) atender(pedido);
+      return;
     }
+    if (final) tropecos = 0;
+    // A própria voz do Braz entra no microfone: se ele estiver dizendo o nome dele, só vale o chamado com saudação, e só ouvindo a pessoa.
+    const dizendo = fase === "falando" ? fala?.texto || "" : "", ocupado = fase === "pensando" || fase === "falando";
+    if (!parei && ocupado) {
+      if (chamou(dizendo, true) !== null || chamou(tudo, !final || /br[aá][sz]/i.test(dizendo)) === null) return;
+      parei = true; interromper(); // já cala e para aqui, sem esperar a frase terminar
+      mudar("ouvindo", "Parei. Pode falar."); clearTimeout(relogioCartao); falaNaIlha("ouvindo espera", "Parei. Pode falar.");
+    }
+    clearTimeout(demora);
+    if (final) { const pedido = chamou(tudo); if (parei) atender(pedido || "", true); else if (pedido !== null) atender(pedido); }
+    else if (parei) demora = setTimeout(() => { if (r === rec) atender("", true); }, 2500);
   };
   r.onaudiostart = () => { if (r !== rec) return; escuta("ouvindo"); if (m === "comando") ligarNivel(); };
   r.onerror = ev => {
@@ -490,12 +499,14 @@ function ouvir(m) {
     if (r !== rec) return;
     rec = null; modo = null;
     if (feito.trim()) return enviar(feito, true);
+    clearTimeout(demora);
     if (falhou) return;
+    if (parei) return ouvir("comando");
     if (m === "vigia") return setTimeout(vigiar, tropecos ? Math.min(60000, 2000 * 2 ** Math.min(tropecos, 5)) : 400);
     mudar("parado"); repousar(); vigiar();
   };
   try {
-    r.start(); mudar(m === "vigia" ? "vigiando" : "ouvindo");
+    r.start(); if (m === "comando") mudar("ouvindo"); else if (fase === "parado") mudar("vigiando"); // ocupado, só presta atenção ao chamado
     if (m === "comando") { api("aquecer", {}).catch(() => {}); clearTimeout(relogioCartao); falaNaIlha("ouvindo espera", "Pode falar."); $("mDito").textContent = "Pode falar."; $("mResp").textContent = ""; pedirMicrofone(r); }
   } catch { rec = null; }
 }
@@ -508,19 +519,27 @@ async function pedirMicrofone(r) {
   p.onchange = () => { if (r === rec && p.state === "granted") { falaNaIlha("ouvindo espera", "Pode falar."); $("mDito").textContent = "Pode falar."; } };
 }
 function pararOuvir() { const r = rec; rec = null; modo = null; r?.abort(); }
-function vigiar() { if (!est?.trancado && est?.sempre_ouvir && !rec && (fase === "parado" || fase === "vigiando")) ouvir("vigia"); }
+function vigiar() {
+  if (est?.trancado || !est?.sempre_ouvir || fase === "ouvindo") return;
+  if (!rec) ouvir("vigia"); else if (modo === "vigia" && fase === "parado") mudar("vigiando");
+}
 function falarComBraz() {
   if (est?.trancado) return abrir("inicio");
   jornal = null;
-  if (fase === "pensando") return;
-  if (fase === "falando") calar();
   if (modo === "comando") return cancelar();
+  interromper();
   ouvir("comando");
 }
-function cancelar() {
-  if (fase === "pensando") { geracao++; } // a resposta que chegar depois é ignorada
-  jornal = null; pararOuvir(); calar(); mudar("parado"); repousar(); vigiar();
+/* Para o que estiver acontecendo: a fala, a IA e o comando em andamento no computador. */
+let pedidoAtual = "", interrompida = -1;
+function interromper() {
+  jornal = null; calar();
+  if (fase !== "pensando") return;
+  interrompida = geracao++; pedindo = null; // a resposta que chegar depois é ignorada
+  api("parar", {pedido: pedidoAtual}).catch(() => {});
+  mudar("parado");
 }
+function cancelar() { interromper(); pararOuvir(); mudar("parado"); repousar(); vigiar(); }
 
 /* ---------- som e onda ---------- */
 let audio = null, pedidoAudio = 0, impulso = 0, quadro = 0, ultimoQuadro = 0, giro = 0;
@@ -587,11 +606,11 @@ function listarVozes() {
 }
 let fala = null, tempoFala = 0;
 function dizer(texto, fim = () => { if (!aberto) porUmTempo(1800); vigiar(); }, temCartao = false) {
-  calar(); pararOuvir();
-  const minha = fala = {};
+  calar(); if (modo !== "vigia") pararOuvir();
+  const minha = fala = {texto};
   const acabou = () => { if (fala !== minha) return; clearTimeout(tempoFala); fala = null; mudar("parado"); fim(); };
   $("sitTexto").textContent = texto;
-  mudar("falando");
+  mudar("falando"); vigiar();
   if (!temCartao) falaNaIlha("falando", texto);
   animar();
   const leitura = 1800 + texto.length * 62;

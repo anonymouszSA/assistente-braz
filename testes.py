@@ -24,6 +24,7 @@ import dados
 import extras
 import ia_local
 import janela
+import parada
 import saude
 import servicos
 
@@ -1114,6 +1115,80 @@ class Atualizar(unittest.TestCase):
             with self.rede():
                 self.assertEqual(atualizar.verificar()["fase"], "em dia")
         self.assertLess(atualizar._numeros("v1.9.0"), atualizar._numeros("1.10.0"))
+
+
+class Interromper(unittest.TestCase):
+    """Chamar o Braz no meio de um pedido para tudo de verdade."""
+
+    def depois(self, segundos, id_):
+        t = threading.Timer(segundos, parada.parar, (id_,))
+        t.start()
+        self.addCleanup(t.cancel)
+
+    def pede(self, faz, id_="p1"):
+        import braz
+
+        with mock.patch.object(braz, "_mensagem", side_effect=lambda corpo: faz()):
+            comeco = time.time()
+            return braz.mensagem({"texto": "faz algo", "pedido": id_}), time.time() - comeco
+
+    def test_encerra_o_comando_em_andamento(self):
+        alvo = Path(tempfile.mkdtemp()) / "nao_devia.txt"
+        self.depois(2, "p1")
+        r, tempo = self.pede(lambda: computador._powershell(f"Start-Sleep 12; Set-Content '{alvo}' x"))
+        self.assertEqual(r["origem"], "parado")
+        self.assertLess(tempo, 8)
+        self.assertIn("interrompeu", dados.obter_conversa(r["conversa"])["mensagens"][-1]["texto"])
+        self.assertFalse(alvo.exists())
+
+    def test_nega_a_autorizacao_que_esperava(self):
+        self.depois(0.3, "p2")
+
+        def faz():
+            try:
+                computador.confirmar("Apagar", "x")
+            except PermissionError as e:
+                raise RuntimeError("negado") from e
+
+        r, tempo = self.pede(faz, "p2")
+        self.assertEqual(r["origem"], "parado")
+        self.assertLess(tempo, 3)
+        self.assertEqual(computador.andamento()["pendentes"], [])
+
+    def test_ordem_que_chega_antes_e_nao_afeta_outros(self):
+        parada.parar("p3")
+        antes = len(dados.ler("tarefas"))
+
+        def faz():
+            return cerebro._executar("criar_tarefa", '{"texto": "não devia"}', cerebro.FERRAMENTAS)
+
+        self.assertEqual(self.pede(faz, "p3")[0]["origem"], "parado")
+        self.assertEqual(len(dados.ler("tarefas")), antes)
+        self.assertEqual(self.pede(lambda: "ok", "p4")[0], "ok")
+        self.assertFalse(parada.parou())
+
+    def test_corta_a_ia(self):
+        class Lenta(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                time.sleep(6)
+
+        s = HTTPServer(("127.0.0.1", 0), Lenta)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        import openai
+
+        def cliente(_):
+            return openai.OpenAI(api_key="x", base_url=f"http://127.0.0.1:{s.server_port}/v1")
+
+        with mock.patch.object(cerebro, "candidatos", return_value=[("local", "braz")]), mock.patch.object(cerebro, "_cliente", side_effect=cliente):
+            self.depois(0.5, "p5")
+            r, tempo = self.pede(lambda: cerebro.responder("oi"), "p5")
+        self.assertEqual(r["origem"], "parado")
+        self.assertLess(tempo, 4)
 
 
 if __name__ == "__main__":

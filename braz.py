@@ -21,6 +21,7 @@ import dados
 import extras
 import ia_local
 import janela
+import parada
 import saude
 import servicos
 
@@ -167,6 +168,24 @@ def _estado():
 
 
 def mensagem(corpo):
+    id_ = corpo.get("conversa")
+    with parada.pedido(str(corpo.get("pedido") or secrets.token_hex(8))) as p:
+        try:
+            return _mensagem(corpo)
+        except (Exception, parada.Parado):
+            if not p.parou:  # a conexão cortada de propósito também chega aqui como erro
+                raise
+            # fica na conversa, para a pessoa poder dizer "não, faz de outro jeito"
+            id_ = dados.registrar_troca(id_, corpo["texto"].strip() or "(anexo)", "(Parei antes de terminar, porque você me interrompeu.)")
+            return {"resposta": "Parei.", "origem": "parado", "conversa": id_}
+
+
+def parar(corpo):
+    parada.parar(_texto(corpo, "pedido", 60))
+    return {}
+
+
+def _mensagem(corpo):
     import cerebro
     import comandos
 
@@ -187,6 +206,7 @@ def mensagem(corpo):
             origem = "ia"
             resposta, usados = cerebro.responder(texto, id_, anexos)
     except Exception as e:
+        parada.conferir()
         if not isinstance(e, cerebro.SemAcesso):
             logging.exception("mensagem")
         # Erros não entram no histórico, para não confundir as próximas respostas.
@@ -447,7 +467,7 @@ def pelo_celular(texto):
 
 
 # O que ainda funciona com o Braz trancado.
-LIVRES = {"/api/estado", "/api/eventos", "/api/andamento", "/api/ilha", "/api/midia", "/api/volume", "/api/tranca", "/api/voz", "/api/gravacao", "/api/encerrar"}
+LIVRES = {"/api/estado", "/api/eventos", "/api/andamento", "/api/ilha", "/api/midia", "/api/volume", "/api/tranca", "/api/voz", "/api/gravacao", "/api/encerrar", "/api/parar"}
 
 
 def barrado(caminho, corpo=None):
@@ -503,7 +523,7 @@ def testar(corpo):
         raise ValueError(cerebro.explicar_erro(e)) from None
 
 
-ROTAS = {"/api/mensagem": mensagem, "/api/apagar": apagar, "/api/config": configurar, "/api/contato": contato,
+ROTAS = {"/api/mensagem": mensagem, "/api/parar": parar, "/api/apagar": apagar, "/api/config": configurar, "/api/contato": contato,
          "/api/decidir": decidir, "/api/tarefa": tarefa, "/api/habito": habito, "/api/timer": timer, "/api/memoria": memoria,
          "/api/lembrete": lembrete, "/api/rotina": rotina, "/api/midia": midia, "/api/volume": volume, "/api/ilha": ilha,
          "/api/verificar": verificar, "/api/abrir": abrir, "/api/gaveta": gaveta, "/api/atalho": atalho,

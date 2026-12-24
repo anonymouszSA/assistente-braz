@@ -14,6 +14,7 @@ from anthropic import beta_tool
 
 import acoes
 import dados
+import parada
 
 ESPERA = 180  # segundos aguardando o clique; depois disso, a ação é negada
 EXECUTAVEIS = {".exe", ".bat", ".cmd", ".com", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msi",
@@ -49,6 +50,7 @@ def _exigir():
 
 def _registrar(texto):
     global _acao_atual
+    parada.conferir()  # toda ação passa por aqui antes de acontecer
     _acao_atual = texto
     with _trava, open(dados.PASTA / "atividades.log", "a", encoding="utf-8") as f:
         f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}  {texto}\n")
@@ -86,7 +88,8 @@ def confirmar(titulo, detalhe):
     id_ = dados.novo_id()
     with _trava:
         _pendentes[id_] = p
-    p["evento"].wait(ESPERA)
+    with parada.ao_parar(lambda: decidir(id_, False)):
+        p["evento"].wait(ESPERA)
     with _trava:
         del _pendentes[id_]
     _registrar(f"{'Permitido' if p['ok'] else 'Negado'}: {titulo} | {detalhe[:500]!r}")
@@ -295,14 +298,27 @@ def so_consulta(comando):
     return all(x and x[0].lower() in CONSULTAS for x in partes)
 
 
+def _encerrar(processo):
+    """Encerra o comando e tudo o que ele abriu."""
+    if processo.poll() is None:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(processo.pid)], capture_output=True, creationflags=acoes.SEM_JANELA)
+
+
 def _powershell(comando, ambiente=None):
     completo = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; " + comando
-    r = subprocess.run(
+    with subprocess.Popen(
         ["powershell", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand",
          base64.b64encode(completo.encode("utf-16-le")).decode()],
-        capture_output=True, encoding="utf-8", errors="replace", timeout=120, cwd=Path.home(),
-        env={**os.environ, **(ambiente or {})}, stdin=subprocess.DEVNULL, creationflags=acoes.SEM_JANELA)
-    saida = (r.stdout.strip() + ("\nErro: " + r.stderr.strip() if r.stderr.strip() else "")).strip()
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace", cwd=Path.home(),
+        env={**os.environ, **(ambiente or {})}, stdin=subprocess.DEVNULL, creationflags=acoes.SEM_JANELA) as r:
+        with parada.ao_parar(lambda: _encerrar(r)):
+            try:
+                normal, erros = r.communicate(timeout=120)
+            except subprocess.TimeoutExpired:
+                _encerrar(r)
+                raise
+    parada.conferir()
+    saida = (normal.strip() + ("\nErro: " + erros.strip() if erros.strip() else "")).strip()
     return saida[:20_000] or ("Concluído sem mensagens." if r.returncode == 0 else f"Falhou (código {r.returncode}).")
 
 

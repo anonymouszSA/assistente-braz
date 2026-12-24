@@ -8,6 +8,7 @@ import acoes
 import conexoes
 import dados
 import extras
+import parada
 import saude
 import servicos
 from acoes import sem_acento
@@ -178,6 +179,7 @@ def executar_rotina(rotina, agora=None):
     """Roda os passos em ordem. Rotinas não chamam outras rotinas nem a IA."""
     respostas, falhas = [], []
     for passo in rotina["passos"]:
+        parada.conferir()
         try:
             r = executar(passo, agora, em_rotina=True)
         except Exception:
