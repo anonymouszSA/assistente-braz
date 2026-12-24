@@ -1,9 +1,9 @@
-# Assistente Braz
+# Assistente Kon
 
-Assistente pessoal de voz para Windows, em português. Para abrir, dê dois cliques em **Abrir Assistente Braz.bat**.
+Assistente pessoal de voz para Windows, em português. Para abrir, dê dois cliques em **Abrir Assistente Kon.bat**.
 Precisa de Python 3 e do Microsoft Edge.
 
-O Braz fica em uma ilha no alto da tela principal, sempre por cima. Clique nela ou aperte **Ctrl+Alt+B** para falar.
+O Kon fica em uma ilha no alto da tela principal, sempre por cima. Clique nela ou aperte **Ctrl+Alt+B** para falar.
 As setas abrem o painel completo; **Esc** recolhe. Na primeira vez, clique em Permitir no aviso do microfone, no canto esquerdo.
 
 ## O que dizer
@@ -25,8 +25,8 @@ Sem chave de API, direto no computador:
 - "Abre meu último download", "Procura o arquivo relatório", "Tenho e-mail novo?"
 - "Abre" e o nome de um atalho que você ensinou em Funções
 - "Cria uma imagem de um gato astronauta", "Baixa o vídeo" e o link
-- "Lê minhas mensagens", "Responde a Ana dizendo já estou indo", "Tranca o Braz"
-- "Meu PC está lento, verifica aí", "Gravar tela", "Modo Braz"
+- "Lê minhas mensagens", "Responde a Ana dizendo já estou indo", "Tranca o Kon"
+- "Meu PC está lento, verifica aí", "Gravar tela", "Modo Kon"
 - O nome de uma rotina sua, criada em Rotinas
 
 Com uma chave de API em Configurações (Gemini e Groq têm plano grátis; Claude e ChatGPT são pagos) ou com o Ollama instalado no PC: perguntas e conversa, busca na web e PDF (só Claude e ChatGPT), leitura de fotos e textos,
@@ -34,20 +34,20 @@ Com uma chave de API em Configurações (Gemini e Groq têm plano grátis; Claud
 
 ## O robozinho
 
-Em **Meu Braz** você muda cores, olhos, acessório e tamanho. Clique várias vezes nele e veja o que acontece. Dá para arrastá-lo
+Em **Meu Kon** você muda cores, olhos, acessório e tamanho. Clique várias vezes nele e veja o que acontece. Dá para arrastá-lo
 para fora da ilha; ele volta sozinho pela escada.
 
 ## Conexões
 
 - **WhatsApp:** lê as mensagens pelas notificações do Windows. Se o WhatsApp estiver aberto na tela ou com as notificações
-  desligadas, a mensagem não aparece no Braz. A resposta fica pronta e quem envia é você.
+  desligadas, a mensagem não aparece no Kon. A resposta fica pronta e quem envia é você.
 - **Celular:** pelo Telegram, com um bot seu. Só o celular que mandou o código é atendido. O Acesso completo não funciona por lá.
 - **Home Assistant, Notion, GitHub e Zapier:** cada um pede uma chave da sua conta, cifrada pelo Windows.
 
 ## Tranca
 
-Crie um PIN em Configurações. Se esquecer, feche o Braz e apague `trava.json` e `trava.anterior.json` da pasta de dados. Por isso
-a tranca protege o uso do Braz, mas não de quem já usa a sua conta do Windows.
+Crie um PIN em Configurações. Se esquecer, feche o Kon e apague `trava.json` e `trava.anterior.json` da pasta de dados. Por isso
+a tranca protege o uso do Kon, mas não de quem já usa a sua conta do Windows.
 
 ## Acesso completo
 
@@ -60,29 +60,30 @@ A chave **Acesso completo**, na barra lateral, vem desligada e precisa de uma ch
 
 Apagar (vai para a Lixeira), substituir arquivos, abrir programas e executar comandos esperam o seu clique em Permitir.
 Desligar a chave bloqueia as próximas ações na hora. Tudo fica registrado em `%USERPROFILE%\.assistente-braz\dados\atividades.log`.
-O Braz não usa permissões de administrador e não move o mouse nem clica em outros programas.
+O Kon não usa permissões de administrador e não move o mouse nem clica em outros programas.
 
 ## Bom saber
 
-- Lembretes tocam enquanto o Braz estiver ativo, mesmo com a ilha escondida. Depois de reiniciar o PC, abra o Braz
+- Lembretes tocam enquanto o Kon estiver ativo, mesmo com a ilha escondida. Depois de reiniciar o PC, abra o Kon
   de novo; os atrasados aparecem na hora.
 - No WhatsApp ele deixa a mensagem pronta, e quem envia é você.
-- O reconhecimento de voz é feito pelo serviço da Microsoft usado pelo Edge. Com "Atender quando eu disser E aí, Braz"
-  ligado, o áudio vai para lá continuamente enquanto o Braz estiver aberto. Vem desligado.
+- A sua voz é entendida dentro do PC, com um pacote de português de uns 130 MB que o Edge baixa uma vez. Enquanto o pacote não estiver
+  pronto, o Kon usa o serviço de voz da Microsoft pela internet, e com "Atender quando eu disser Kon" ligado o áudio vai para lá continuamente. Vem desligado.
+- A voz "Antônio", usada ao ler as respostas, é da Microsoft e funciona pela internet: o texto lido em voz alta vai para lá. Dá para trocar em Configurações.
 - Perguntas, anexos e a imagem da tela (só quando você pede) vão para a IA escolhida em Configurações: Claude, ChatGPT, Gemini ou Groq. Com o Ollama, nada sai do PC.
 - Clima: a cidade vai para open-meteo.com. Notícias: vêm do g1. Músicas: o nome vai para o DuckDuckGo e abre no YouTube.
 - A verificação do PC só mede; não apaga nem muda nada.
-- No automático grátis, o Braz tenta o Gemini e, se ele chegar no limite, o Groq. No plano grátis do Gemini, o Google pode usar
+- No automático grátis, o Kon tenta o Gemini e, se ele chegar no limite, o Groq. No plano grátis do Gemini, o Google pode usar
   o que você envia para melhorar os produtos dele.
 - IA do PC: o Ollama roda o modelo `braz` (Qwen3 8B) na placa de vídeo, sem limite e sem custo. Ele libera a placa alguns minutos depois do
   último uso. Para refazer o modelo: `ollama pull qwen3:8b` e depois criar `braz` a partir dele com `num_ctx 8192`.
 - E-mail: só leitura, com senha de app cifrada pelo Windows. O texto vai para a IA apenas quando você pede para ela ler.
 - Cotações: awesomeapi.com.br. Tradução: a frase vai para mymemory.translated.net.
-- Imagens: a descrição vai para pollinations.ai e a imagem fica em Imagens, na pasta Braz.
+- Imagens: a descrição vai para pollinations.ai e a imagem fica em Imagens, na pasta Kon.
 - Telegram: o que você escreve ao bot, as respostas e os lembretes passam pelos servidores do Telegram.
 - Baixar vídeos: use para vídeos seus ou que você tem autorização para baixar; YouTube e Instagram restringem isso nas regras deles.
-- Gaveta: guarda cópias em `%USERPROFILE%\.assistente-braz\dados\gaveta`. Gravações: pasta Vídeos, em Braz.
-- Copiados vem desligado e guarda os textos só enquanto o Braz está aberto.
+- Gaveta: guarda cópias em `%USERPROFILE%\.assistente-braz\dados\gaveta`. Gravações: pasta Vídeos, em Kon.
+- Copiados vem desligado e guarda os textos só enquanto o Kon está aberto.
 - Seus dados ficam em `%USERPROFILE%\.assistente-braz`. A chave é cifrada pelo Windows. Apagar essa pasta remove tudo.
 
 ## Arquivos

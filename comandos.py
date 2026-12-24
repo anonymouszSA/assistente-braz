@@ -194,17 +194,17 @@ def _organizar(texto, n, casa, agora, em_rotina):
     """Tarefas, hábitos, timers, rotinas, cartões e seções do painel."""
     parte = lambda m, g=1: texto[m.start(g):m.end(g)].strip(" ,:")
 
-    if casa(r"(?:muito )?obrigad[oa](?: braz)?|valeu|brigad[oa]"):
+    if casa(r"(?:muito )?obrigad[oa](?: (?:kon|con|com))?|valeu|brigad[oa]"):
         return "De nada!"
     if casa(r"par[ae]|parar|cancel[ae]r?|deixa(?: pra la| quieto)?|esquec[ea]|nada(?: nao)?|cala a boca|silencio|quieto|chega"):
         return "Tudo bem."
-    if casa(r"(?:encerr[ae]r?|fech[ae]r?|deslig[ae]r?|sair)(?: d?o)? (?:braz|assistente(?: braz)?)"):
+    if casa(r"(?:encerr[ae]r?|fech[ae]r?|deslig[ae]r?|sair)(?: d?o)? (?:(?:kon|con|com)|assistente(?: (?:kon|con|com))?)"):
         servicos.mostrar("painel", secao="ajustes")
-        return "O botão Encerrar o Braz está no fim desta página."
-    if casa(r"(?:tudo bem|tudo bom|como vai|como voce esta)(?: braz)?"):
+        return "O botão Encerrar o Kon está no fim desta página."
+    if casa(r"(?:tudo bem|tudo bom|como vai|como voce esta)(?: (?:kon|con|com))?"):
         return "Tudo ótimo por aqui. O que você precisa?"
 
-    if casa(r"(?:(?:(?:oi|ola|ei)[\s,]*)?(?:voce )?(?:esta|ta) (?:ai|me ouvindo)|(?:oi|ola|ei)(?: braz)?|bom dia|boa tarde|boa noite)(?: braz)?"):
+    if casa(r"(?:(?:(?:oi|ola|ei)[\s,]*)?(?:voce )?(?:esta|ta) (?:ai|me ouvindo)|(?:oi|ola|ei)(?: (?:kon|con|com))?|bom dia|boa tarde|boa noite)(?: (?:kon|con|com))?"):
         nome = dados.ler("config").get("nome")
         saudacao = {"bom": "Bom dia", "boa": "Boa tarde" if "tarde" in n else "Boa noite"}.get(n.split()[0], "Oi")
         return f"{saudacao}, {nome}." if nome else f"{saudacao}! Estou aqui."
@@ -376,7 +376,7 @@ def _organizar(texto, n, casa, agora, em_rotina):
         return conexoes.falar_mensagens()
     if m := casa(r"respond[ae]r?(?: para| pra)?(?: o| a| ao)? (.+?) (?:dizendo|falando)(?: que)? (.+)"):
         return acoes.whatsapp(parte(m, 1), parte(m, 2))
-    if casa(r"tranc(?:a|ar|que)(?: o)? (?:braz|assistente|aplicativo)"):
+    if casa(r"tranc(?:a|ar|que)(?: o)? (?:(?:kon|con|com)|assistente|aplicativo)"):
         return conexoes.trancar()
     contas = conexoes.ligadas()
     if "casa" in contas and casa(r"(?:lig(?:a|ar|ue)|deslig(?:a|ar|ue)|acend[ae]r?|apag(?:a|ar|ue)) (?:a |o |as |os )?(?:luz(?:es)?|lampadas?|abajur|ventilador|ar[- ]condicionado|tv|televisao|tomadas?)\b.*"):
@@ -402,9 +402,9 @@ def _organizar(texto, n, casa, agora, em_rotina):
     if m := casa(r"(?:abr[aei]r?|mostr[ae]r?|ir para|va para)(?: o| a| os| as)?(?: meus?| minhas?)? (" + "|".join(SECOES) + ")"):
         servicos.mostrar("painel", secao=SECOES[m[1]])
         return "Aqui está."
-    if casa(r"(?:ativ[ae]r?|lig[ae]r?|entr[ae]r?(?: n?o)?|inici[ae]r?)?(?: o)? ?modo (?:jarvis|braz|j\.?a\.?r\.?v\.?i\.?s|sexta[- ]feira)"):
+    if casa(r"(?:ativ[ae]r?|lig[ae]r?|entr[ae]r?(?: n?o)?|inici[ae]r?)?(?: o)? ?modo (?:jarvis|(?:kon|con|com)|j\.?a\.?r\.?v\.?i\.?s|sexta[- ]feira)"):
         servicos.mostrar("painel", secao="modo")
-        return "Modo Braz ativado. Estou ouvindo."
+        return "Modo Kon ativado. Estou ouvindo."
     return None
 
 
@@ -416,14 +416,14 @@ def _moeda(palavra):
 
 SECOES_NOMES = {"tarefas": "tarefas", "lembretes": "lembretes", "habitos": "hábitos"}
 SECOES = {"painel": "inicio", "inicio": "inicio", "conversa": "conversa", "conversas": "conversa", "memoria": "memoria", "tarefas": "tarefas",
-          "lembretes": "lembretes", "habitos": "habitos", "timers": "timers", "copiados": "copiados", "rotinas": "rotinas", "funcoes": "funcoes", "conexoes": "conexoes", "celular": "conexoes", "gaveta": "copiados", "meu braz": "robo", "personalizar": "robo",
-          "ajustes": "ajustes", "configuracoes do braz": "ajustes"}
+          "lembretes": "lembretes", "habitos": "habitos", "timers": "timers", "copiados": "copiados", "rotinas": "rotinas", "funcoes": "funcoes", "conexoes": "conexoes", "celular": "conexoes", "gaveta": "copiados", "meu kon": "robo", "personalizar": "robo",
+          "ajustes": "ajustes", "configuracoes do kon": "ajustes"}
 
 
 def executar(texto, agora=None, em_rotina=False):
     """Tenta resolver localmente. Devolve a resposta falada ou None."""
     agora = agora or datetime.now()
-    texto = re.sub(r"^\s*(?:(?:e+\s*a[ií]|ei|ok|oi|olá)[\s,]+)?br[aá][sz]\b[\s,.:!]*", "", texto, flags=re.I)
+    texto = re.sub(r"^\s*(?:(?:e+\s*a[ií]|ei|ok|oi|olá)[\s,]+)?(?:(?:kon|con)\b[\s,.:!]*|com\s*[,.:!]+\s*)", "", texto, flags=re.I)
     texto = texto.strip().rstrip(".!?").strip() or "oi"  # só chamou pelo nome
     n = sem_acento(texto)
     if re.search(r"\bo que (?:significa|e|quer dizer)$", n):
@@ -456,13 +456,13 @@ def executar(texto, agora=None, em_rotina=False):
             for i in itens
         )
 
-    if m := casa(r"(?:colo(?:c[ae]r?|que)|bot[ae]r?|defin[ae]|definir|ajust[ae]r?|deix[ae]r?|pôr)?\s*(?:o )?(volume|brilho)(?: da tela| do som)? (?:em |para |pra |no |a )?(?:o )?(" + _NUM[1:-1] + r"|maximo|minimo|zero)(?: ?%| por cento)?"):
+    if m := casa(r"(?:colo(?:c[ae]r?|que)|bot[ae]r?|defin[ae]|definir|ajust[ae]r?|deix[ae]r?|pôr|abaix[aeo]r?|baix[ae]r?|diminu[ia]r?|reduz[ai]r?|aument[ae]r?|sob[ae]|subir)?\s*(?:a?o )?(volume|brilho)(?: da tela| do som)? (?:em |para |pra |no |a )?(?:o )?(" + _NUM[1:-1] + r"|maximo|minimo|zero)(?: ?%| por cento)?"):
         valor = {"maximo": 100, "minimo": 5 if m[1] == "brilho" else 0, "zero": 0}.get(m[2])
         valor = _numero(m[2]) if valor is None else valor
         return acoes.volume("definir", valor) if m[1] == "volume" else acoes.brilho(valor)
     if casa(r"(?:aument[ae]r?|sob[ae]|subir)(?: (?:um pouco|mais))?(?: o)? (?:volume|som)(?: (?:um pouco|um pouquinho|mais))?"):
         return acoes.volume("aumentar")
-    if casa(r"(?:diminu[ia]r?|abaix[ae]r?|baix[ae]r?|reduz[ai]r?)(?: (?:um pouco|mais))?(?: o)? (?:volume|som)(?: (?:um pouco|um pouquinho|mais))?"):
+    if casa(r"(?:diminu[ia]r?|abaix[aeo]r?|baix[ae]r?|reduz[ai]r?)(?: (?:um pouco|mais))?(?: a?o)? (?:volume|som)(?: (?:um pouco|um pouquinho|mais))?"):
         return acoes.volume("baixar")
     if casa(r"(?:tir[ae]r?|desativ[ae]r?|deslig[ae]r?) (?:o |do )?mudo|(?:volt[ae]r?|lig[ae]r?|ativ[ae]r?) (?:o )?som|desmut[ae]r?(?: o som)?"):
         return acoes.volume("com_som")

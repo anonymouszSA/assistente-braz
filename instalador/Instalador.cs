@@ -1,4 +1,4 @@
-// Instalador do Assistente Braz. Instala na conta da pessoa, sem senha de administrador.
+// Instalador do Assistente Kon. Instala na conta da pessoa, sem senha de administrador.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -12,9 +12,9 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("Instalador do Assistente Braz")]
-[assembly: AssemblyProduct("Assistente Braz")]
-[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyTitle("Instalador do Assistente Kon")]
+[assembly: AssemblyProduct("Assistente Kon")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 /// O pacote vai no fim do próprio instalador: [programa][zip][tamanho do zip][SHA-256 do zip]["BRAZPACK"].
 class Pacote : Stream {
@@ -38,8 +38,16 @@ class Pacote : Stream {
 static class Trabalho {
     public const string Marca = "braz.instalado", Chave = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\AssistenteBraz";
     public static string Padrao { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\Assistente Braz"); } }
-    static string Menu { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Assistente Braz.lnk"); } }
-    static string Mesa { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Assistente Braz.lnk"); } }
+    static string Menu { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Assistente Kon.lnk"); } }
+    static string Mesa { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Assistente Kon.lnk"); } }
+
+    /// Até a 1.3.1 o aplicativo se chamava Assistente Braz. A pasta de instalação continua com esse nome, para a atualização funcionar.
+    static string MenuAntigo { get { return Path.Combine(Path.GetDirectoryName(Menu) ?? "", "Assistente Braz.lnk"); } }
+    static string MesaAntiga { get { return Path.Combine(Path.GetDirectoryName(Mesa) ?? "", "Assistente Braz.lnk"); } }
+    static bool TirarAtalho(string lnk, string destino) {
+        if (!Path.IsPathRooted(lnk) || !File.Exists(lnk) || !AlvoDoAtalho(lnk).StartsWith(destino + "\\", StringComparison.OrdinalIgnoreCase)) return false;
+        File.Delete(lnk); return true;
+    }
 
     static string Versao { get { using (var r = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("versao.txt"))) return r.ReadToEnd().Trim(); } }
     /// O que cada versão troca. A inteligência baixada (ia\modelos) nunca entra aqui.
@@ -76,7 +84,7 @@ static class Trabalho {
                         if (e.FullName.EndsWith("/")) { Directory.CreateDirectory(alvo); continue; }
                         Directory.CreateDirectory(Path.GetDirectoryName(alvo));
                         using (var de = e.Open()) using (var para = new FileStream(alvo, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16)) {
-                            int n; while ((n = de.Read(b, 0, b.Length)) > 0) { para.Write(b, 0, n); feito += n; diz(20 + (int)(feito * 70 / tudo), "Copiando o Braz…"); }
+                            int n; while ((n = de.Read(b, 0, b.Length)) > 0) { para.Write(b, 0, n); feito += n; diz(20 + (int)(feito * 70 / tudo), "Copiando o Kon…"); }
                         }
                     }
                 } catch { if (jaTinha) Limpar(novo); else try { Apagar(destino); } catch { } throw; }
@@ -96,9 +104,10 @@ static class Trabalho {
         }
         Limpar(novo); Limpar(velho);
         SoOPrograma(Path.Combine(destino, "Desinstalar.exe"));
+        TirarAtalho(MenuAntigo, destino); if (TirarAtalho(MesaAntiga, destino)) mesa = true; // troca o atalho de nome
         Atalho(Menu, destino); if (mesa) Atalho(Mesa, destino);
         using (var k = Registry.CurrentUser.CreateSubKey(Chave)) {
-            k.SetValue("DisplayName", "Assistente Braz"); k.SetValue("DisplayVersion", Versao); k.SetValue("Publisher", "Assistente Braz");
+            k.SetValue("DisplayName", "Assistente Kon"); k.SetValue("DisplayVersion", Versao); k.SetValue("Publisher", "Assistente Kon");
             k.SetValue("DisplayIcon", Path.Combine(destino, "braz.ico")); k.SetValue("InstallLocation", destino);
             k.SetValue("UninstallString", "\"" + Path.Combine(destino, "Desinstalar.exe") + "\" /desinstalar");
             k.SetValue("EstimatedSize", (int)(tudo / 1024), RegistryValueKind.DWord); k.SetValue("NoModify", 1); k.SetValue("NoRepair", 1);
@@ -118,7 +127,7 @@ static class Trabalho {
         if (!Path.IsPathRooted(lnk)) return; // o Windows não informou a pasta
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")); dynamic s = shell.CreateShortcut(lnk);
         s.TargetPath = Path.Combine(destino, @"python\pythonw.exe"); s.Arguments = "-E -s \"" + Path.Combine(destino, @"app\braz.py") + "\"";
-        s.WorkingDirectory = destino; s.IconLocation = Path.Combine(destino, "braz.ico"); s.Description = "Assistente Braz"; s.Save();
+        s.WorkingDirectory = destino; s.IconLocation = Path.Combine(destino, "braz.ico"); s.Description = "Assistente Kon"; s.Save();
     }
     static string AlvoDoAtalho(string lnk) { dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")); return (string)shell.CreateShortcut(lnk).TargetPath; }
 
@@ -134,7 +143,7 @@ static class Trabalho {
     }
     static bool Rodando(string destino) { return Dele(destino).Any(); }
 
-    /// Fecha só o que está rodando de dentro da pasta do Braz.
+    /// Fecha só o que está rodando de dentro da pasta do Kon.
     static void Fechar(string destino) {
         for (int vez = 0; vez < 3; vez++) {
             bool havia = false;
@@ -144,7 +153,7 @@ static class Trabalho {
     }
 
     static void Apagar(string destino) {
-        if (!File.Exists(Path.Combine(destino, Marca))) throw new Exception("Esta pasta não é do Assistente Braz: " + destino);
+        if (!File.Exists(Path.Combine(destino, Marca))) throw new Exception("Esta pasta não é do Assistente Kon: " + destino);
         // só o que o instalador pôs; o que a pessoa tiver colocado na pasta fica
         foreach (var d in new[] { "app", "python", "ia", "licencas", ".novo", ".velho" }) { var c = Path.Combine(destino, d); if (Directory.Exists(c)) Directory.Delete(c, true); }
         foreach (var f in new[] { "braz.ico", "LEIA-ME.txt", "Desinstalar.exe", Marca }) File.Delete(Path.Combine(destino, f));
@@ -152,9 +161,9 @@ static class Trabalho {
     }
 
     public static void Desinstalar(string destino, bool dados) {
-        if (!File.Exists(Path.Combine(destino, Marca))) throw new Exception("Não encontrei o Assistente Braz em " + destino);
+        if (!File.Exists(Path.Combine(destino, Marca))) throw new Exception("Não encontrei o Assistente Kon em " + destino);
         Fechar(destino);
-        foreach (var l in new[] { Menu, Mesa }) if (File.Exists(l) && AlvoDoAtalho(l).StartsWith(destino + "\\", StringComparison.OrdinalIgnoreCase)) File.Delete(l);
+        foreach (var l in new[] { Menu, Mesa, MenuAntigo, MesaAntiga }) TirarAtalho(l, destino);
         Apagar(destino);
         Registry.CurrentUser.DeleteSubKeyTree(Chave, false);
         var meus = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".assistente-braz");
@@ -167,10 +176,10 @@ class Janela : Form {
     public Janela(bool desinstalar, string pasta) {
         tirar = desinstalar; destino = pasta;
         AutoScaleMode = AutoScaleMode.Dpi; AutoScaleDimensions = new SizeF(96, 96);
-        Text = "Assistente Braz"; ClientSize = new Size(500, 290); BackColor = Color.FromArgb(7, 7, 11); ForeColor = Color.White; Font = new Font("Segoe UI", 10.5f);
+        Text = "Assistente Kon"; ClientSize = new Size(500, 290); BackColor = Color.FromArgb(7, 7, 11); ForeColor = Color.White; Font = new Font("Segoe UI", 10.5f);
         FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        Controls.Add(new Label { Text = tirar ? "Remover o Assistente Braz" : "Instalar o Assistente Braz", Font = new Font("Segoe UI Semibold", 18f), AutoSize = true, Location = new Point(26, 24) });
-        texto = new Label { Text = tirar ? "O aplicativo e a inteligência dele serão apagados deste computador." : "Não precisa de conta nem de chave. Ao abrir pela primeira vez, o Braz baixa sozinho a inteligência certa para este PC, de 2,5 ou 5,2 GB.", Location = new Point(30, 76), Size = new Size(440, 72), ForeColor = Color.FromArgb(190, 190, 200) };
+        Controls.Add(new Label { Text = tirar ? "Remover o Assistente Kon" : "Instalar o Assistente Kon", Font = new Font("Segoe UI Semibold", 18f), AutoSize = true, Location = new Point(26, 24) });
+        texto = new Label { Text = tirar ? "O aplicativo e a inteligência dele serão apagados deste computador." : "Não precisa de conta nem de chave. Ao abrir pela primeira vez, o Kon baixa sozinho a inteligência certa para este PC, de 2,5 ou 5,2 GB.", Location = new Point(30, 76), Size = new Size(440, 72), ForeColor = Color.FromArgb(190, 190, 200) };
         caixa = new CheckBox { Text = tirar ? "Apagar também minhas conversas, tarefas e chaves" : "Criar um atalho na área de trabalho", Checked = !tirar, AutoSize = true, Location = new Point(31, 156) };
         barra = new ProgressBar { Location = new Point(30, 196), Size = new Size(440, 10), Visible = false };
         ok = new Button { Text = tirar ? "Remover" : "Instalar", Location = new Point(340, 226), Size = new Size(130, 40), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(255, 125, 71), ForeColor = Color.FromArgb(22, 8, 3), Font = new Font("Segoe UI Semibold", 11f) };
@@ -189,8 +198,8 @@ class Janela : Form {
             BeginInvoke((Action)(() => {
                 andando = false; ok.Enabled = true; barra.Visible = false;
                 if (erro != null) { texto.Text = erro; ok.Text = "Tentar de novo"; caixa.Enabled = true; return; }
-                pronto = true; caixa.Visible = false; ok.Text = tirar ? "Fechar" : "Abrir o Braz";
-                texto.Text = tirar ? "O Assistente Braz foi removido." : "Tudo pronto! O Braz aparece no alto da tela e começa a baixar a inteligência dele. Você já pode usar o resto enquanto isso.";
+                pronto = true; caixa.Visible = false; ok.Text = tirar ? "Fechar" : "Abrir o Kon";
+                texto.Text = tirar ? "O Assistente Kon foi removido." : "Tudo pronto! O Kon aparece no alto da tela e começa a baixar a inteligência dele. Você já pode usar o resto enquanto isso.";
             }));
         }) { IsBackground = true }.Start();
     }
@@ -202,7 +211,7 @@ static class Programa {
         bool tirar = a.Contains("/desinstalar") || Path.GetFileName(Application.ExecutablePath).Equals("Desinstalar.exe", StringComparison.OrdinalIgnoreCase), atualizar = a.Contains("/atualizar"), calado = a.Contains("/silencioso");
         string pasta = a.Where(x => x.StartsWith("/pasta=")).Select(x => x.Substring(7)).FirstOrDefault() ?? (tirar ? Path.GetDirectoryName(Application.ExecutablePath) : Trabalho.Padrao);
         if (tirar && !a.Contains("/copia")) { // roda de uma cópia, para poder apagar a própria pasta
-            string c = Path.Combine(Path.GetTempPath(), "Remover Assistente Braz " + Guid.NewGuid().ToString("N").Substring(0, 8) + ".exe"); File.Copy(Application.ExecutablePath, c, true);
+            string c = Path.Combine(Path.GetTempPath(), "Remover Assistente Kon " + Guid.NewGuid().ToString("N").Substring(0, 8) + ".exe"); File.Copy(Application.ExecutablePath, c, true);
             var p = Process.Start(new ProcessStartInfo(c, "/desinstalar /copia " + (calado ? "/silencioso " : "") + "\"/pasta=" + pasta + "\"") { UseShellExecute = false }); return 0;
         }
         if (calado) {

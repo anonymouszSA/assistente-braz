@@ -1,4 +1,4 @@
-"""Assistente Braz: servidor local, lembretes e janela do aplicativo."""
+"""Assistente Kon: servidor local, lembretes e janela do aplicativo."""
 import json
 import logging
 import os
@@ -30,7 +30,7 @@ ENDERECO = f"http://127.0.0.1:{PORTA}"
 AQUI = Path(__file__).resolve().parent
 SENHA_DA_SESSAO = secrets.token_urlsafe(32)
 LIMITE = 30 * 1024 * 1024
-ANTIGA = "Assistente Braz (janela antiga)"
+ANTIGA = "Assistente Kon (janela antiga)"
 _codigo = ""  # identifica a janela atual; as outras se fecham para não disputar a ilha
 _janela_pronta = threading.Event()
 _servidor = None
@@ -49,10 +49,10 @@ def alerta(texto):
 
     servico_dpi()
     j = tk.Tk()
-    j.title("Assistente Braz")
+    j.title("Assistente Kon")
     j.configure(bg="#07070b", padx=28, pady=22)
     j.attributes("-topmost", True)
-    tk.Label(j, text="BRAZ", bg="#07070b", fg="#ff7d47", font=("Segoe UI Semibold", 11)).pack(anchor="w")
+    tk.Label(j, text="KON", bg="#07070b", fg="#ff7d47", font=("Segoe UI Semibold", 11)).pack(anchor="w")
     tk.Label(j, text=texto, bg="#07070b", fg="#f5f5f7", font=("Segoe UI Semibold", 17), wraplength=380,
              justify="left").pack(anchor="w", pady=(4, 18))
     b = tk.Button(j, text="Ok, entendi", command=j.destroy, bg="#ff7d47", fg="#160803", relief="flat",
@@ -75,7 +75,7 @@ def escolher(tipo):
     j = tk.Tk()
     j.withdraw()
     j.attributes("-topmost", True)
-    titulo = "Escolha para ensinar ao Braz"
+    titulo = "Escolha para ensinar ao Kon"
     print(filedialog.askdirectory(parent=j, title=titulo) if tipo == "pasta" else filedialog.askopenfilename(parent=j, title=titulo))
 
 
@@ -467,7 +467,7 @@ def pelo_celular(texto):
     return r["resposta"]
 
 
-# O que ainda funciona com o Braz trancado.
+# O que ainda funciona com o Kon trancado.
 LIVRES = {"/api/estado", "/api/eventos", "/api/andamento", "/api/ilha", "/api/midia", "/api/volume", "/api/tranca", "/api/voz", "/api/gravacao", "/api/encerrar", "/api/parar"}
 
 
@@ -492,7 +492,7 @@ def atualizacao(corpo):
 
 
 def avisar_versao(versao):
-    servicos.publicar("aviso", motivo="versao", rotulo="Atualização", texto=f"A versão {versao} do Braz está pronta. Ela entra na próxima vez que você abrir, ou agora em Configurações.",
+    servicos.publicar("aviso", motivo="versao", rotulo="Atualização", texto=f"A versão {versao} do Kon está pronta. Ela entra na próxima vez que você abrir, ou agora em Configurações.",
                       hora=f"{datetime.now():%H:%M}", fala="Tenho uma atualização pronta.")
 
 
@@ -582,7 +582,7 @@ class Pedido(BaseHTTPRequestHandler):
             if codigo and codigo != _codigo:
                 return self._enviar(200, f"<title>{ANTIGA}</title><script>close()</script>".encode(), "text/html; charset=utf-8")
             html = (AQUI / "web" / "index.html").read_text(encoding="utf-8")
-            return self._enviar(200, html.replace("__SENHA__", SENHA_DA_SESSAO).replace("<title>Assistente Braz<", f"<title>Assistente Braz {codigo}<").encode(), "text/html; charset=utf-8")
+            return self._enviar(200, html.replace("__SENHA__", SENHA_DA_SESSAO).replace("<title>Assistente Kon<", f"<title>Assistente Kon {codigo}<").encode(), "text/html; charset=utf-8")
         if url.path in ARQUIVOS:
             return self._enviar(200, (AQUI / "web" / url.path[1:]).read_bytes(), ARQUIVOS[url.path])
         if url.path == "/chamar" and self.headers.get("X-Braz-Abrir"):  # outro clique no atalho do aplicativo
@@ -593,7 +593,7 @@ class Pedido(BaseHTTPRequestHandler):
         if not self._autorizado():
             return self._enviar(403, {"erro": "Acesso negado."})
         if barrado(url.path):
-            return self._enviar(423, {"erro": "O Braz está trancado."})
+            return self._enviar(423, {"erro": "O Kon está trancado."})
         if url.path == "/api/estado":
             return self._enviar(200, estado())
         if url.path == "/api/andamento":
@@ -624,7 +624,7 @@ class Pedido(BaseHTTPRequestHandler):
         tamanho, url = int(tamanho), urlparse(self.path)
         if barrado(url.path):
             self.close_connection = True
-            return self._enviar(423, {"erro": "O Braz está trancado."})
+            return self._enviar(423, {"erro": "O Kon está trancado."})
         if url.path in ("/api/guardar", "/api/gravacao"):
             try:
                 if tamanho > extras.LIMITE_GAVETA:
@@ -653,7 +653,7 @@ class Pedido(BaseHTTPRequestHandler):
             if not isinstance(corpo, dict):
                 raise ValueError("Pedido inválido.")
             if barrado(self.path, corpo):
-                raise ValueError("O Braz está trancado.")
+                raise ValueError("O Kon está trancado.")
             resposta = rota(corpo)
         except (ValueError, KeyError) as e:
             self._enviar(400, {"erro": str(e)})
@@ -683,7 +683,7 @@ def abrir_janela():
                               "--window-position=0,-2000", "--autoplay-policy=no-user-gesture-required",
                               "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows",
                               "--disable-renderer-backgrounding"])
-            janela.preparar(f"Assistente Braz {_codigo}")
+            janela.preparar(f"Assistente Kon {_codigo}")
             _janela_pronta.set()
             time.sleep(3)
             janela.fechar_outras(ANTIGA)
@@ -701,7 +701,7 @@ def ja_aberto():
 
 
 def chamar_aberto():
-    """O Braz já roda: abre o painel dele, ou recria a janela se ela foi fechada."""
+    """O Kon já roda: abre o painel dele, ou recria a janela se ela foi fechada."""
     pedido = urllib.request.Request(f"{ENDERECO}/chamar", headers={"X-Braz-Abrir": "1"})
     with urllib.request.urlopen(pedido, timeout=5):
         pass
@@ -730,7 +730,7 @@ def main():
     logging.basicConfig(filename=dados.PASTA / "erros.log", level=logging.WARNING, encoding="utf-8",
                         format="%(asctime)s %(message)s")
     if atualizar.ao_abrir():
-        return  # o instalador troca os arquivos e abre o Braz de novo
+        return  # o instalador troca os arquivos e abre o Kon de novo
     servidor = _servidor = Servidor(("127.0.0.1", PORTA), Pedido)
     threading.Thread(target=vigiar_ia, daemon=True).start()
     threading.Thread(target=atualizar.vigiar, args=(avisar_versao,), daemon=True).start()

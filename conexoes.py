@@ -115,7 +115,7 @@ def conectar(servico, corpo):
         chave = _limpo(corpo, "chave")
         ids = re.findall(r"[0-9a-f]{32}", urlparse(_limpo(corpo, "endereco")).path.replace("-", ""))
         if not ids:
-            raise ValueError("Cole o link da página do Notion onde o Braz vai anotar.")
+            raise ValueError("Cole o link da página do Notion onde o Kon vai anotar.")
         pagina = _tentar(NOMES[servico], lambda: _notion(f"pages/{ids[-1]}", chave=chave))
         dados.salvar_conexao("notion", {"chave": chave, "pagina": ids[-1]}, _titulo_notion(pagina))
     elif servico == "zapier":
@@ -209,11 +209,11 @@ def zapier(nome, texto=""):
     achado = next((k for k in zaps if _igual(k) == _igual(nome)), None)
     if not achado:
         raise ValueError(f"Não conheço esse zap. Os que tenho são: {', '.join(zaps)}.")
-    _tentar(NOMES["zapier"], lambda: _api(zaps[achado], {"origem": "Assistente Braz", "zap": achado, "texto": texto, "quando": datetime.now().isoformat(timespec="seconds")}))
+    _tentar(NOMES["zapier"], lambda: _api(zaps[achado], {"origem": "Assistente Kon", "zap": achado, "texto": texto, "quando": datetime.now().isoformat(timespec="seconds")}))
     return f"Zap {achado} disparado."
 
 
-# ---------- Telegram: o Braz no celular ----------
+# ---------- Telegram: o Kon no celular ----------
 
 _codigo, _erros = "", 0
 
@@ -262,12 +262,12 @@ def receber_telegram(c, m, responder, agora=None):
             dados.salvar_conexao("telegram", {**c, "dono": quem}, ligadas()["telegram"])
             novo_codigo()
             servicos.publicar("mudou")
-            return _mandar(c, quem, "Pronto, este celular está ligado ao seu Braz. Pode pedir por texto ou pelo microfone do teclado.")
+            return _mandar(c, quem, "Pronto, este celular está ligado ao seu Kon. Pode pedir por texto ou pelo microfone do teclado.")
         _erros += 1
         if _erros >= 5:
             novo_codigo()
             servicos.publicar("mudou")
-        return _mandar(c, quem, "Mande o código de 6 números que aparece no Braz, na página Conexões.")
+        return _mandar(c, quem, "Mande o código de 6 números que aparece no Kon, na página Conexões.")
     if quem != c["dono"]:
         return
     if (agora or time.time()) - m.get("date", 0) > 120:
@@ -302,7 +302,7 @@ def vigiar_telegram(responder):
 
 # ---------- WhatsApp, pelas notificações do Windows ----------
 
-mensagens = []  # só na memória: some ao fechar o Braz
+mensagens = []  # só na memória: some ao fechar o Kon
 _vistas = set()
 
 
@@ -374,14 +374,14 @@ def falar_mensagens():
         servicos.mostrar("painel", secao="conexoes")
         return "Ligue a leitura do WhatsApp nesta página."
     if not mensagens:
-        return "Não chegou nenhuma mensagem desde que o Braz abriu."
+        return "Não chegou nenhuma mensagem desde que o Kon abriu."
     return "\n".join(f"{m['de']}, às {m['hora']}: {m['texto'][:200]}" for m in mensagens[:5])
 
 
 # ---------- criar imagens (pollinations.ai, sem chave) ----------
 
 def _pasta(nome):
-    p = dados.PASTA / nome.lower() if TESTE else Path.home() / nome / "Braz"
+    p = dados.PASTA / nome.lower() if TESTE else Path.home() / nome / "Kon"
     p.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -407,7 +407,7 @@ def criar_imagem(descricao):
     mini = io.BytesIO()
     figura.save(mini, "JPEG", quality=85)
     servicos.mostrar("imagem", src="data:image/jpeg;base64," + base64.b64encode(mini.getvalue()).decode(), nome=arq.name)
-    return "A imagem está pronta. Salvei em Imagens, na pasta Braz."
+    return "A imagem está pronta. Salvei em Imagens, na pasta Kon."
 
 
 # ---------- baixar vídeos ----------
@@ -485,7 +485,7 @@ def baixar_agora(url, so_audio=False):
     return arq
 
 
-# ---------- tranca do Braz ----------
+# ---------- tranca do Kon ----------
 
 _trancado = False
 _falhas, _espere = 0, 0.0
@@ -562,5 +562,5 @@ def tem_hello():
 def _verificar_hello():
     from winrt.windows.security.credentials.ui import UserConsentVerifier
 
-    if not tem_hello() or UserConsentVerifier.request_verification_async("Destrancar o Assistente Braz").get() != 0:
+    if not tem_hello() or UserConsentVerifier.request_verification_async("Destrancar o Assistente Kon").get() != 0:
         raise ValueError("O Windows não confirmou que é você.")

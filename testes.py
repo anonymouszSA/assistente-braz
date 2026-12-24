@@ -34,6 +34,7 @@ AGORA = datetime(2026, 12, 22, 15, 0)  # terça-feira
 # Nenhum teste abre programas ou sites de verdade.
 mock.patch("webbrowser.open", side_effect=AssertionError("o teste tentou abrir o navegador")).start()
 mock.patch("os.startfile", side_effect=AssertionError("o teste tentou abrir um programa")).start()
+cerebro.OLLAMA = Path("Z:/nada.exe")
 
 
 class Quando(unittest.TestCase):
@@ -46,7 +47,7 @@ class Quando(unittest.TestCase):
     def test_frases(self):
         for caso in [
             ("Me lembre de beber água em 30 minutos", "2026-12-22T15:30", "beber água"),
-            ("Braz, me lembra de ligar para a mãe amanhã às 7", "2026-12-23T07:00", "ligar para a mãe"),
+            ("Kon, me lembra de ligar para a mãe amanhã às 7", "2026-12-23T07:00", "ligar para a mãe"),
             ("me avise daqui a uma hora e meia que o bolo está pronto", "2026-12-22T16:30", "o bolo está pronto"),
             ("crie um lembrete para pagar o boleto na sexta-feira às 10h30", "2026-12-25T10:30", "pagar o boleto"),
             ("me lembre de tomar remédio todos os dias às 8 da noite", "2026-12-22T20:00", "tomar remédio", True),
@@ -84,6 +85,7 @@ class Comandos(unittest.TestCase):
             ("busque pizza no google", "pesquisar", ("pizza", "google")),
             ("busque Djavan no YouTube", "pesquisar", ("Djavan", "youtube")),
             ("volume 25", "volume", ("definir", 25)),
+            ("Kon, abaixar o volume para 30.", "volume", ("definir", 30)),
             ("aumenta o som", "volume", ("aumentar",)),
             ("abaixe o volume", "volume", ("baixar",)),
             ("mudo", "volume", ("mudo",)),
@@ -96,7 +98,7 @@ class Comandos(unittest.TestCase):
             ("bloqueia o computador", "bloquear", ()),
             ("pesquise receita de pão no Google", "pesquisar", ("receita de pão", "google")),
             ("procura Djavan no YouTube", "pesquisar", ("Djavan", "youtube")),
-            ("ei Brás, abre o Excel", "abrir", ("o Excel",)),
+            ("ei Kon, abre o Excel", "abrir", ("o Excel",)),
             ("abra globo.com", "abrir_site", ("globo.com",)),
         ]
         for frase, funcao, args in casos:
@@ -481,7 +483,7 @@ class IaEmbutida(unittest.TestCase):
         ia_local._prender(p)
         k = ia_local.ctypes.WinDLL("kernel32")
         k.CloseHandle.argtypes = [ia_local.wintypes.HANDLE]
-        k.CloseHandle(ia_local._grupo)  # o mesmo que o Braz terminar
+        k.CloseHandle(ia_local._grupo)  # o mesmo que o Kon terminar
         ia_local._grupo = None
         self.assertIsNotNone(p.wait(10))
 
@@ -492,6 +494,14 @@ class IaEmbutida(unittest.TestCase):
                 mock.patch.object(cerebro, "modelos_locais", side_effect=lambda: next(respostas, {"local:braz": "braz"})):
             self.assertEqual(cerebro.candidatos(), [("local", "braz")])
             i.assert_called()
+
+    def test_abre_o_ollama_fechado(self):
+        dados.salvar_config({"modelo": "auto"})
+        respostas = iter([{}, {}, {}])
+        with mock.patch.object(ia_local, "embutida", return_value=False), mock.patch.object(cerebro, "OLLAMA", Path(__file__)), mock.patch("subprocess.Popen") as p, mock.patch.object(cerebro.time, "sleep"), \
+                mock.patch.object(cerebro, "modelos_locais", side_effect=lambda: next(respostas, {"local:braz": "braz"})):
+            self.assertEqual(cerebro.candidatos(), [("local", "braz")])
+        p.assert_called_once()
 
     def test_sem_pasta_usa_o_ollama_do_pc(self):
         with mock.patch.object(ia_local, "PROGRAMA", Path("Z:/nada.exe")), mock.patch("subprocess.Popen") as p:
@@ -786,7 +796,7 @@ class Conexoes(unittest.TestCase):
     def test_tranca(self):
         import braz
 
-        self.assertIn("PIN", self.diz("tranca o Braz"))
+        self.assertIn("PIN", self.diz("tranca o Kon"))
         self.assertFalse(conexoes.trancado())
         for ruim in ("123", "abcd", "", 1234, "1" * 13):
             with self.assertRaises(ValueError):
@@ -796,7 +806,7 @@ class Conexoes(unittest.TestCase):
         with self.assertRaises(ValueError):
             conexoes.definir_pin(None, "0000")
         dados.adicionar("memorias", {"texto": "segredo"})
-        self.diz("tranca o Braz")
+        self.diz("tranca o Kon")
         e = braz.estado()
         self.assertEqual((e["trancado"], e["memorias"], e["conversas"], e["mensagens"]), (True, [], [], []))
         for rota in ("/api/mensagem", "/api/config", "/api/conversa", "/api/apagar", "/api/guardar"):
@@ -835,8 +845,8 @@ class Conexoes(unittest.TestCase):
 
 
 class Chamado(unittest.TestCase):
-    def test_e_ai_braz(self):
-        for frase in ("E aí Braz, que horas são?", "eai braz que horas são", "Eaí, Brás! que horas são", "Braz, que horas são"):
+    def test_chamado_kon(self):
+        for frase in ("Kon, que horas são?", "kon que horas são", "Com, que horas são?", "Ei, Kon! que horas são"):
             self.assertEqual(comandos.executar(frase, AGORA), "São 15:00.", frase)
 
 
@@ -855,7 +865,7 @@ class Novidades(unittest.TestCase):
 
     def test_tarefas(self):
         self.assertIn("pagar a luz", self.diz("adiciona tarefa pagar a luz"))
-        self.diz("Braz, cria uma tarefa: ligar para o dentista")
+        self.diz("Kon, cria uma tarefa: ligar para o dentista")
         self.assertIn("2 tarefas", self.diz("minhas tarefas"))
         for frase, item in (("anota nas minhas tarefas que preciso ligar para o dentista amanhã", "ligar para o dentista amanhã"),
                             ("Anota aí que preciso levar o carro na oficina, põe nas minhas tarefas", "levar o carro na oficina"),
@@ -960,7 +970,7 @@ class Novidades(unittest.TestCase):
             for frase, args in (("volume no máximo", ("definir", 100)), ("volume zero", ("definir", 0)), ("aumenta o volume um pouco", ("aumentar",)),
                                 ("tira o som", ("mudo",)), ("tira o mudo", ("com_som",)), ("coloca o volume em cinquenta por cento", ("definir", 50))):
                 self.assertEqual(self.diz(frase), str(args), frase)
-        self.assertIn("Estou aqui", self.diz("oi braz"))
+        self.assertIn("Estou aqui", self.diz("oi kon"))
         self.assertIn("comprar pão", self.diz("anota aí comprar pão"))
         self.assertIn("Apaguei", self.diz("apaga a tarefa comprar pão"))
         self.assertIn("meia hora", self.diz("cria um timer de meia hora"))
@@ -1118,7 +1128,7 @@ class Atualizar(unittest.TestCase):
 
 
 class Interromper(unittest.TestCase):
-    """Chamar o Braz no meio de um pedido para tudo de verdade."""
+    """Chamar o Kon no meio de um pedido para tudo de verdade."""
 
     def depois(self, segundos, id_):
         t = threading.Timer(segundos, parada.parar, (id_,))

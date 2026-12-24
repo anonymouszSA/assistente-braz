@@ -1,4 +1,4 @@
-"""IA que vem junto com o Braz, na pasta "ia" ao lado do aplicativo. Sem a pasta, usa o Ollama do PC."""
+"""IA que vem junto com o Kon, na pasta "ia" ao lado do aplicativo. Sem a pasta, usa o Ollama do PC."""
 import ctypes
 import hashlib
 import logging
@@ -89,7 +89,7 @@ def indicado():
 
 
 def baixar(qual=""):
-    """Baixa o modelo em segundo plano. Continua de onde parou, mesmo depois de fechar o Braz."""
+    """Baixa o modelo em segundo plano. Continua de onde parou, mesmo depois de fechar o Kon."""
     qual = qual or indicado()
     if qual not in MODELOS:
         raise ValueError("Modelo inválido.")
@@ -146,7 +146,7 @@ def _baixar(qual):
     parar()
     if parcial.exists():
         os.replace(parcial, final)
-    receita = PASTA / "receitas" / qual  # os arquivos pequenos, que dizem como o Braz usa o modelo
+    receita = PASTA / "receitas" / qual  # os arquivos pequenos, que dizem como o Kon usa o modelo
     shutil.copytree(receita, PASTA / "modelos", dirs_exist_ok=True, ignore=shutil.ignore_patterns("manifests-v2"))
     MANIFESTO.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(receita / MANIFESTO.relative_to(PASTA / "modelos"), MANIFESTO)  # por último: é ele que diz que está pronto
@@ -171,7 +171,7 @@ class _Limites(ctypes.Structure):
 
 
 def _prender(processo):
-    """Se o Braz fechar ou travar, o Windows encerra a IA junto."""
+    """Se o Kon fechar ou travar, o Windows encerra a IA junto."""
     global _grupo
     k = ctypes.WinDLL("kernel32", use_last_error=True)
     k.CreateJobObjectW.restype = wintypes.HANDLE

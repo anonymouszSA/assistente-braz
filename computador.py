@@ -108,7 +108,7 @@ def _caminho(texto):
     if str(p).startswith("\\\\"):
         raise ValueError("Não acesso caminhos de rede.")
     if p.is_relative_to(dados.PASTA.resolve()) or dados.PASTA.resolve().is_relative_to(p) and p != Path.home() and p.name.startswith("."):
-        raise PermissionError("Essa pasta guarda os dados do próprio Braz e fica fora do alcance.")
+        raise PermissionError("Essa pasta guarda os dados do próprio Kon e fica fora do alcance.")
     return p
 
 

@@ -1,6 +1,6 @@
-"""Monta o instalador único do Braz: python montar.py
+"""Monta o instalador único do Kon: python montar.py
 
-Precisa do Ollama instalado neste PC, de onde copia o programa da IA. O modelo não vai junto: o Braz o baixa na primeira vez.
+Precisa do Ollama instalado neste PC, de onde copia o programa da IA. O modelo não vai junto: o Kon o baixa na primeira vez.
 Copia só o que o aplicativo precisa; nada da pasta de dados. O resultado fica em instalador/pacote.
 """
 import hashlib, os, re, shutil, struct, subprocess, sys, zipfile
@@ -33,7 +33,7 @@ shutil.copy2(PY / "LICENSE.txt", lic / "Python.txt")
 for f in (ia / "lib/ollama").glob("*LICENSE"): shutil.copy2(f, lic / (f.name + ".txt"))
 for f in (ia / "receitas/leve/blobs").iterdir():
     if b"Apache License" in f.read_bytes(): shutil.copy2(f, lic / "Qwen3 (Apache 2.0).txt")
-(lic / "LEIA.txt").write_text("O Assistente Braz inclui: Python (PSF), Ollama (MIT, github.com/ollama/ollama) e llama.cpp (MIT). Na primeira vez, baixa o modelo Qwen3 da Alibaba Cloud (Apache 2.0) do repositório oficial do Ollama.\nAs bibliotecas do Python trazem a própria licença em python\\Lib\\site-packages.\n", encoding="utf-8")
+(lic / "LEIA.txt").write_text("O Assistente Kon inclui: Python (PSF), Ollama (MIT, github.com/ollama/ollama) e llama.cpp (MIT). Na primeira vez, baixa o modelo Qwen3 da Alibaba Cloud (Apache 2.0) do repositório oficial do Ollama.\nAs bibliotecas do Python trazem a própria licença em python\\Lib\\site-packages.\n", encoding="utf-8")
 
 from PIL import Image, ImageDraw
 k = 1024
@@ -41,19 +41,19 @@ im = Image.new("RGBA", (k, k)); d = ImageDraw.Draw(im)
 d.rounded_rectangle((0, 0, k - 1, k - 1), 230, fill="#0b0b12"); d.rounded_rectangle((170, 270, 854, 770), 185, fill="#ffffff")
 for x in (400, 624): d.rounded_rectangle((x - 45, 435, x + 45, 605), 45, fill="#0b0b10")
 im.save(MONTA / "braz.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
-(MONTA / "LEIA-ME.txt").write_text("""ASSISTENTE BRAZ
+(MONTA / "LEIA-ME.txt").write_text("""ASSISTENTE KON
 
 - Clique no robozinho no alto da tela ou aperte Ctrl+Alt+B, e fale ou escreva.
-- Na primeira vez, o Braz baixa a inteligência certa para o seu PC (2,5 ou 5,2 GB). O resto já funciona enquanto isso.
-- Para chamar por voz, ligue em Configurações > Voz: "Atender quando eu disser E aí, Braz".
-  Com isso ligado, o som do microfone vai continuamente para o serviço de voz da Microsoft.
+- Na primeira vez, o Kon baixa a inteligência certa para o seu PC (2,5 ou 5,2 GB). O resto já funciona enquanto isso.
+- Para chamar por voz, ligue em Configurações > Voz: "Atender quando eu disser Kon".
+  A voz é entendida no seu PC, com um pacote de uns 130 MB que o Edge baixa depois do primeiro clique no robozinho.
 - As atualizações ficam em Configurações > Atualizações.
 
 A inteligência é básica: pode errar e não sabe de notícias recentes. Suas conversas com ela ficam no seu computador.
-Para remover: Configurações do Windows > Aplicativos > Assistente Braz.
+Para remover: Configurações do Windows > Aplicativos > Assistente Kon.
 """, encoding="utf-8-sig")
 
-# Bibliotecas vão só compiladas (metade do tamanho e abertura mais rápida), sem gravar o caminho deste PC. O código do Braz vai aberto.
+# Bibliotecas vão só compiladas (metade do tamanho e abertura mais rápida), sem gravar o caminho deste PC. O código do Kon vai aberto.
 base = [sys.executable, "-B"]
 comum = ["-m", "compileall", "-q", "-f", "-j", "4", "--invalidation-mode", "unchecked-hash", "-s", str(MONTA), "-p", "Braz"]
 libs = MONTA / "python/Lib"

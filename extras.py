@@ -250,10 +250,10 @@ _gravando = {}
 
 
 def gravar_parte(id_, origem, tamanho, formato, fim):
-    """Recebe o vídeo em partes; a última move o arquivo para Vídeos\\Braz."""
+    """Recebe o vídeo em partes; a última move o arquivo para Vídeos\\Kon."""
     if not re.fullmatch(r"[a-z0-9]{8,20}", id_) or formato not in ("mp4", "webm"):
         raise ValueError("Gravação inválida.")
-    pasta = Path.home() / "Videos" / "Braz" if "BRAZ_DADOS" not in os.environ else dados.PASTA / "videos"
+    pasta = Path.home() / "Videos" / "Kon" if "BRAZ_DADOS" not in os.environ else dados.PASTA / "videos"
     pasta.mkdir(parents=True, exist_ok=True)
     parcial = _gravando.setdefault(id_, pasta / f"{id_}.parcial")
     if tamanho:

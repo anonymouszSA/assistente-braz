@@ -398,7 +398,7 @@ def vigiar_copiados():
 # ---------- atalho de teclado ----------
 
 def vigiar_atalho():
-    """Ctrl+Alt+B chama o Braz de qualquer programa."""
+    """Ctrl+Alt+B chama o Kon de qualquer programa."""
     u = ctypes.WinDLL("user32")
     if not u.RegisterHotKey(None, 1, 0x4000 | 0x0002 | 0x0001, 0x42):
         return

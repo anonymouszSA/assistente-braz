@@ -1,5 +1,5 @@
 "use strict";
-/* O robozinho do Braz: aparência, expressões, brincadeiras e o passeio fora da ilha. */
+/* O robozinho do Kon: aparência, expressões, brincadeiras e o passeio fora da ilha. */
 const ROBO_PADRAO = {corpo: "#ffffff", visor: "", cor: "#0b0b10", tipo: "barra", acessorio: "nenhum", antena: false, tamanho: "M", animar: true, piscar: true, brincar: true};
 const CORES_CORPO = ["#ffffff", "#bdf5dc", "#ffdcb0", "#d9ccff", "#eaf59a", "#b5e5ff", "#ffc9de", "#8ea3bd", "#ffd84d", "#ff8c5a"];
 const CORES_VISOR = ["", "#0b0b10", "#1d2740", "#37246b", "#123c36", "#4a1d22", "#eaf6ff"];
@@ -85,7 +85,7 @@ setInterval(() => {
 }, 5000);
 function mudarRobo(m) { robo = {...robo, ...m}; localStorage.setItem("robo", JSON.stringify(robo)); pintaRobo(); pintaOficina(); }
 
-/* ---------- página Meu Braz ---------- */
+/* ---------- página Meu Kon ---------- */
 let expVista = "repouso";
 function pintaOficina() {
   const cores = (id, lista, campo) => {

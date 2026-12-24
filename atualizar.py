@@ -1,4 +1,4 @@
-"""Atualização do Braz instalado: procura no GitHub, baixa, confere e troca os arquivos. A IA e os dados da pessoa ficam onde estão."""
+"""Atualização do Kon instalado: procura no GitHub, baixa, confere e troca os arquivos. A IA e os dados da pessoa ficam onde estão."""
 import hashlib
 import json
 import logging
@@ -12,7 +12,7 @@ from pathlib import Path
 
 import dados
 
-VERSAO = "1.3.1"
+VERSAO = "1.4.0"
 REPO = "anonymouszSA/assistente-braz"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 ORIGEM = f"https://github.com/{REPO}/releases/download/"
@@ -109,7 +109,7 @@ def verificar(baixar=True):
 
 
 def aplicar():
-    """Abre o instalador baixado, que fecha o Braz, troca os arquivos e o abre de novo."""
+    """Abre o instalador baixado, que fecha o Kon, troca os arquivos e o abre de novo."""
     if not instalado():
         raise ValueError("Esta cópia roda pelo código, sem instalador.")
     aviso = PASTA / "pronta.json"
@@ -128,7 +128,7 @@ def aplicar():
 
 
 def ao_abrir():
-    """Antes de abrir a janela: instala o que já está baixado. Devolve True se o Braz deve sair para ser trocado."""
+    """Antes de abrir a janela: instala o que já está baixado. Devolve True se o Kon deve sair para ser trocado."""
     if not instalado() or not situacao()["sozinho"]:
         return False
     try:

@@ -219,7 +219,7 @@ def imagem_da_tela():
 
 
 def print_da_tela():
-    pasta = pasta_windows("imagens") / "Assistente Braz"
+    pasta = pasta_windows("imagens") / "Assistente Kon"
     pasta.mkdir(parents=True, exist_ok=True)
     arq = pasta / f"tela-{datetime.now():%Y-%m-%d-%H%M%S}.png"
     imagem_da_tela().save(arq)

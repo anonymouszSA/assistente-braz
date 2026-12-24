@@ -191,8 +191,8 @@ function cartao(c) {
 $("iAbrir").onclick = () => api("abrir", {achado: 0}).catch(() => {});
 
 /* ---------- painel ---------- */
-const SECOES = {inicio: "Início", conversa: "Conversa", memoria: "Memória", tarefas: "Tarefas", lembretes: "Lembretes", habitos: "Hábitos", timers: "Timers", copiados: "Copiados", rotinas: "Rotinas", funcoes: "Funções", conexoes: "Conexões", robo: "Meu Braz", pc: "Meu PC", gravar: "Gravar tela", modo: "Modo B.R.A.Z.", ajustes: "Configurações"};
-const SUB = {inicio: "Escreva, fale ou aperte Ctrl+Alt+B em qualquer programa", conversa: "Tudo o que vocês conversaram", memoria: "O que o Braz sabe sobre você", tarefas: "Cada tarefa feita vale 10 pontos", lembretes: "Avisos com hora marcada", habitos: "Cada dia cumprido vale 5 pontos", timers: "Contagens regressivas", copiados: "Sua gaveta de arquivos e os textos que você copiou", rotinas: "Diga o nome da rotina e o Braz faz tudo em ordem", funcoes: "Tudo o que você pode pedir", conexoes: "Ligue o Braz ao celular, ao WhatsApp e a outros serviços", robo: "As mudanças aparecem na hora no topo da tela", pc: "Uma olhada geral, sem mudar nada", gravar: "Os vídeos ficam em Vídeos, na pasta Braz", modo: "Toque na onda e fale", ajustes: ""};
+const SECOES = {inicio: "Início", conversa: "Conversa", memoria: "Memória", tarefas: "Tarefas", lembretes: "Lembretes", habitos: "Hábitos", timers: "Timers", copiados: "Copiados", rotinas: "Rotinas", funcoes: "Funções", conexoes: "Conexões", robo: "Meu Kon", pc: "Meu PC", gravar: "Gravar tela", modo: "Modo K.O.N.", ajustes: "Configurações"};
+const SUB = {inicio: "Escreva, fale ou aperte Ctrl+Alt+B em qualquer programa", conversa: "Tudo o que vocês conversaram", memoria: "O que o Kon sabe sobre você", tarefas: "Cada tarefa feita vale 10 pontos", lembretes: "Avisos com hora marcada", habitos: "Cada dia cumprido vale 5 pontos", timers: "Contagens regressivas", copiados: "Sua gaveta de arquivos e os textos que você copiou", rotinas: "Diga o nome da rotina e o Kon faz tudo em ordem", funcoes: "Tudo o que você pode pedir", conexoes: "Ligue o Kon ao celular, ao WhatsApp e a outros serviços", robo: "As mudanças aparecem na hora no topo da tela", pc: "Uma olhada geral, sem mudar nada", gravar: "Os vídeos ficam em Vídeos, na pasta Kon", modo: "Toque na onda e fale", ajustes: ""};
 let secao = "inicio";
 Object.entries(SECOES).forEach(([k, t]) => {
   const b = k === "ajustes" ? $("irAjustes") : cria("button");
@@ -277,7 +277,7 @@ function pinta(e) {
   $("n-lembretes").textContent = e.lembretes.length; $("n-lembretes").hidden = !e.lembretes.length;
   $("n-habitos").textContent = `${e.habitos.filter(h => h.hoje).length}/${e.habitos.length}`; $("n-habitos").hidden = !e.habitos.length;
   $("nv").textContent = "Nv " + (1 + Math.floor(e.pontos / 100)); $("nvBarra").style.width = e.pontos % 100 + "%";
-  $("dica").textContent = e.sempre_ouvir ? "Diga “E aí, Braz”" : "Ctrl+Alt+B para falar";
+  $("dica").textContent = e.sempre_ouvir ? "Diga “Kon”" : "Ctrl+Alt+B para falar";
   pintaIa(e, ia); pintaVersao(e);
   $("provedor").replaceChildren(...Object.entries(e.provedores).filter(([v]) => v !== "auto" && v !== "local").map(([v, x]) => new Option(x.nome, v, false, v === e.provedor)));
   $("modelo").replaceChildren(...Object.entries(ia.modelos).map(([v, t]) => new Option(t, v, false, v === e.modelo)));
@@ -380,7 +380,7 @@ async function enviar(texto, porVoz = false) {
   emCurso = g;
   const olho = setInterval(async () => { if (olhando) return; olhando = true; await acompanhar(g, pedido); olhando = false; }, 200);
   try { r = await api("mensagem", {texto, conversa, pedido, anexos: mandar}); }
-  catch (e) { r = {resposta: e instanceof TypeError ? "O Braz foi encerrado. Abra o aplicativo de novo." : e.message, origem: "erro", conversa}; }
+  catch (e) { r = {resposta: e instanceof TypeError ? "O Kon foi encerrado. Abra o aplicativo de novo." : e.message, origem: "erro", conversa}; }
   clearInterval(olho); if (emCurso === g) emCurso = 0;
   if (g === geracao && atual === "vPedido") voltarDoPedido();
   await atualizar().catch(() => {});
@@ -430,7 +430,7 @@ function situar(t) { $("sitTexto").textContent = t; $("mFase").textContent = t; 
 function mudar(f, texto) {
   fase = f; faseDoRobo(f);
   if (f !== "ouvindo") desligarNivel();
-  const t = texto ?? {parado: "Pronto quando você quiser.", vigiando: "Diga “E aí, Braz” para chamar.", ouvindo: "Ouvindo…", pensando: "Pensando…", falando: $("sitTexto").textContent}[f];
+  const t = texto ?? {parado: "Pronto quando você quiser.", vigiando: "Diga “Kon” para chamar.", ouvindo: "Ouvindo…", pensando: "Pensando…", falando: $("sitTexto").textContent}[f];
   situar(t);
   if (f !== "pensando") $("mFase").textContent = {ouvindo: "Ouvindo", falando: "Falando"}[f] || "";
   $("parar").hidden = !["falando", "ouvindo", "pensando"].includes(f);
@@ -441,11 +441,58 @@ function falhar(t) { mudar("parado", t); $("mDito").textContent = t; if (!aberto
 /* ---------- ouvir ---------- */
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null, modo = null, tropecos = 0;
+/* O Edge entende português dentro do PC, com um pacote que ele mesmo baixa uma vez. Sem o pacote, usa o serviço da Microsoft pela internet. */
+let vozLocal = false, preparando = null, pediuClique = false, semPacote = 0;
+const PACOTE = {langs: ["pt-BR"], processLocally: true};
+/* Microfone baixo ou distante confunde a escuta do PC: aqui a voz é reforçada antes. O atraso cobre o instante em que a escuta reinicia. */
+let mic = null, abrindoMic = null;
+function abrirMic() {
+  if (mic?.trilha.readyState === "live") return Promise.resolve();
+  return abrindoMic ??= (async () => {
+    fecharMic();
+    const fluxo = await navigator.mediaDevices.getUserMedia({audio: {autoGainControl: true, noiseSuppression: true, echoCancellation: true}});
+    const ctx = new AudioContext(), nivela = ctx.createDynamicsCompressor(), atraso = ctx.createDelay(1), saida = ctx.createMediaStreamDestination(), reforco = ctx.createGain();
+    nivela.threshold.value = -45; nivela.knee.value = 10; nivela.ratio.value = 6; nivela.attack.value = .005; nivela.release.value = .25;
+    atraso.delayTime.value = .6; reforco.gain.value = 2;
+    ctx.createMediaStreamSource(fluxo).connect(reforco).connect(nivela).connect(atraso).connect(saida);
+    await ctx.resume();
+    mic = {fluxo, ctx, trilha: saida.stream.getAudioTracks()[0]};
+    fluxo.getAudioTracks()[0].onended = fecharMic;
+  })().catch(() => {}).finally(() => { abrindoMic = null; });
+}
+function fecharMic() { mic?.fluxo.getTracks().forEach(x => x.stop()); mic?.ctx.close().catch(() => {}); mic?.trilha.stop(); mic = null; }
+navigator.mediaDevices?.addEventListener("devicechange", () => { if (!mic) return; fecharMic(); if (modo === "vigia") { pararOuvir(); setTimeout(vigiar, 1000); } });
+function prepararVoz() {
+  return preparando ??= (async () => {
+    if (!Rec?.available || !Rec.install) return;
+    let e = await Rec.available(PACOTE);
+    if (e === "unavailable") { preparando = null; if (++semPacote < 8) setTimeout(prepararVoz, 3000); return; } // logo ao abrir, o Edge ainda não sabe do pacote
+    if (e !== "available") { await Rec.install(PACOTE); e = await Rec.available(PACOTE); }
+    if (e !== "available") { preparando = null; return; } // sem internet agora: tenta na próxima vez
+    if (est?.sempre_ouvir) await abrirMic();
+    vozLocal = true;
+    if (modo === "vigia") { pararOuvir(); setTimeout(vigiar, 500); } // troca a escuta que já estava aberta
+  })().catch(e => {
+    preparando = null;
+    if (e.name !== "NotAllowedError" || pediuClique || !est?.sempre_ouvir || aberto) return;
+    pediuClique = true; falaNaIlha("falando", "Clique em mim uma vez para eu baixar a minha escuta."); porUmTempo(20000);
+  });
+}
+// O Edge só baixa o pacote depois que a pessoa clica ou digita na janela.
+for (const g of ["click", "keydown"]) addEventListener(g, () => { if (!vozLocal && (est?.sempre_ouvir || pediuClique)) prepararVoz(); }, true);
 const querSeguir = () => pref("seguir") ?? !!est?.sempre_ouvir;
-/* O que veio depois de “E aí, Braz”; null se não chamou. Com a saudação, aceita também “Brasil”, que o reconhecimento confunde. */
-function chamou(t, soSaudacao) {
-  const m = t.match(/(?:^|\s)(?:e+\s*a[ií]|ia[ií]|ei|hey|oi|ol[aá]|ok)[\s,.!?]+(?:br[aá][sz]|brais|brasil)(?![\wà-ú])[\s,.!?]*(.*)$/i) || !soSaudacao && t.match(/(?:^|\s)br[aá][sz](?![\wà-ú])[\s,.!?]*(.*)$/i);
-  return m ? m[1].trim() : null;
+/* O que veio depois de “Kon”; null se não chamou. A escuta escreve “Kon” como “Com”, palavra comum: aí só vale sozinha, com pausa ou antes de um pedido. */
+const PEDIDOS = "abr[aei]|abaix|baix|aument|diminu|toca|toque|paus|pul[ae]|pr[oó]xima|continu|fech|encerr|deslig|lig[au]|coloc|coloque|bot[ae]|p[oõ]e|tir[ae]|mostr|procur|pesquis|busc|cri[ae]|adicion|anot|lembr|me |marc|apag|tranc|traduz|cont[ae] |diga|diz |fal[ae] |l[eê] |escrev|resum|mand[ae]|muda|mute|silenci|volume|not[ií]cias|que horas|que dia|qual (?:é|e|o|a|foi|ser)|quanto|quando|quem (?:é|foi|descobriu)|como (?:est|fa|vai|se)|onde|por ?que|o que|vai chover|voc[eê]|par[ae]\\b";
+function chamou(t, parcial) {
+  const inicio = "(?:^|[.!?…]\\s+)[\\s\"“'¿¡-]*(?:(?:e+\\s*a[ií]|ei|oi|ol[aá]|ok|hey)[\\s,.!?]+)?", fim = "(?![\\wà-ú])", resto = "[\\s,.!?:;…\"”“-]*";
+  const certo = t.match(new RegExp(inicio + "(?:kon+|con+|kom|kong|quon|k[oõ]n?)" + fim + resto + "(.*)$", "i"));
+  if (certo) return certo[1].trim();
+  if (parcial) return null; // “com…” ainda pode virar uma frase qualquer
+  const com = "(?:c[oôõó]m|c[oôõó]n|com\\s?com|c[aã]o)" + fim;
+  const so = t.match(new RegExp(inicio + com + "[\\s,.!?…\"”]*$", "i"));
+  if (so) return "";
+  const m = t.match(new RegExp(inicio + com + "(?:\\s*[,.!?:;…\"“]+\\s*(.+)|\\s+((?:" + PEDIDOS + ").*))$", "i"));
+  return m ? (m[1] || m[2]).replace(/["”“]/g, "").trim() : null;
 }
 const ESCUTA = {ouvindo: "● Ouvindo pelo microfone.", network: "Sem contato com o serviço de voz da Microsoft. Vou tentando de novo.", "audio-capture": "Nenhum microfone encontrado. Vou tentando de novo.", "not-allowed": "O microfone está bloqueado.", "service-not-allowed": "O Edge não liberou o reconhecimento de voz."};
 let escutaAgora = "";
@@ -462,11 +509,14 @@ function atender(pedido, interrompeu) {
   if (pref("falar") ?? true) dizer(["E aí! Pode falar.", "Oi! Diga.", "Fala comigo."][Math.floor(Math.random() * 3)], () => ouvir("comando"));
   else ouvir("comando");
 }
-function ouvir(m) {
-  if (!Rec) return m === "comando" && falhar("Esta janela não reconhece voz. Abra o Braz pelo Microsoft Edge.");
-  pararOuvir();
-  const r = rec = new Rec();
-  let feito = "", falhou = false, parei = false, demora = 0;
+function ouvir(m, desde = Date.now()) {
+  if (!Rec) return m === "comando" && falhar("Esta janela não reconhece voz. Abra o Kon pelo Microsoft Edge.");
+  pararOuvir(); prepararVoz();
+  const r = rec = new Rec(), noPC = vozLocal;
+  if (noPC) r.processLocally = true;
+  const trilha = noPC && mic?.trilha.readyState === "live" ? mic.trilha.clone() : null;
+  r.addEventListener("end", () => { trilha?.stop(); if (!est?.sempre_ouvir || est.trancado) fecharMic(); else if (noPC) abrirMic(); });
+  let comecou = 0, calado = false, feito = "", falhou = false, parei = false, demora = 0;
   modo = m; r.lang = "pt-BR"; r.interimResults = true; r.continuous = m === "vigia";
   r.onresult = ev => {
     if (r !== rec) return;
@@ -474,14 +524,15 @@ function ouvir(m) {
     for (let i = ev.resultIndex; i < ev.results.length; i++) { tudo += ev.results[i][0].transcript; final = ev.results[i].isFinal; }
     if (m === "comando") {
       falaNaIlha("ouvindo", tudo); $("mDito").textContent = $("sitTexto").textContent = tudo;
-      if (final) { feito = tudo; r.stop(); }
+      if (final && tudo.trim()) { feito = tudo; r.stop(); }
       return;
     }
     if (final) tropecos = 0;
-    // A própria voz do Braz entra no microfone: se ele estiver dizendo o nome dele, só vale o chamado com saudação, e só ouvindo a pessoa.
+    if (final && tudo.trim() && fase !== "falando") $("escuta").textContent = `● Ouvindo pelo microfone. Última frase que entendi: “${tudo.trim().slice(0, 80)}”`; // só na tela, não é guardada
+    // A própria voz do Kon entra no microfone: se ele estiver dizendo o nome dele, só vale o chamado com saudação, e só ouvindo a pessoa.
     const dizendo = fase === "falando" ? fala?.texto || "" : "", ocupado = fase === "pensando" || fase === "falando";
     if (!parei && ocupado) {
-      if (chamou(dizendo, true) !== null || chamou(tudo, !final || /br[aá][sz]/i.test(dizendo)) === null) return;
+      if (chamou(dizendo, true) !== null || chamou(tudo, !final || /kon|com[,.!?]/i.test(dizendo)) === null) return;
       parei = true; interromper(); // já cala e para aqui, sem esperar a frase terminar
       mudar("ouvindo", "Parei. Pode falar."); clearTimeout(relogioCartao); falaNaIlha("ouvindo espera", "Parei. Pode falar.");
     }
@@ -489,9 +540,13 @@ function ouvir(m) {
     if (final) { const pedido = chamou(tudo); if (parei) atender(pedido || "", true); else if (pedido !== null) atender(pedido); }
     else if (parei) demora = setTimeout(() => { if (r === rec) atender("", true); }, 2500);
   };
-  r.onaudiostart = () => { if (r !== rec) return; escuta("ouvindo"); if (m === "comando") ligarNivel(); };
+  r.onaudiostart = () => { if (r !== rec) return; comecou = Date.now(); escuta("ouvindo"); if (m === "comando") ligarNivel(); };
   r.onerror = ev => {
+    if (ev.error === "no-speech") calado = true;
     if (r !== rec || ev.error === "aborted" || ev.error === "no-speech") return;
+    // O serviço encerra cada sessão depois de uns 45 segundos e chama isso de erro de rede: é só começar outra.
+    if (m === "vigia" && ev.error === "network" && comecou && Date.now() - comecou > 10000) return;
+    if (noPC && ev.error === "language-not-supported") { vozLocal = false; preparando = null; if (m === "vigia") return; }
     escuta(ev.error);
     const barrado = ev.error === "not-allowed" || ev.error === "service-not-allowed";
     if (m === "vigia" && !barrado) { tropecos++; return; } // internet ou microfone sumiu: tenta de novo sozinho
@@ -502,15 +557,18 @@ function ouvir(m) {
   r.onend = () => {
     if (r !== rec) return;
     rec = null; modo = null;
-    if (feito.trim()) return enviar(feito, true);
+    if (feito.trim()) { const p = chamou(feito); return p === "" ? atender("") : enviar(p ?? feito, true); } // “Kon” sozinho é um chamado, não uma pergunta
     clearTimeout(demora);
     if (falhou) return;
     if (parei) return ouvir("comando");
-    if (m === "vigia") return setTimeout(vigiar, tropecos ? Math.min(60000, 2000 * 2 ** Math.min(tropecos, 5)) : 400);
+    if (m === "comando" && noPC && !calado && Date.now() - desde < 7000) return ouvir(m, desde); // foi só um ruído: continua esperando o pedido
+    if (m === "vigia") return setTimeout(vigiar, tropecos ? Math.min(60000, 2000 * 2 ** Math.min(tropecos, 5)) : noPC ? 30 : 400);
     mudar("parado"); repousar(); vigiar();
   };
   try {
-    r.start(); if (m === "comando") mudar("ouvindo"); else if (fase === "parado") mudar("vigiando"); // ocupado, só presta atenção ao chamado
+    if (trilha) r.start(trilha); else r.start();
+    if (noPC) setTimeout(() => { if (r !== rec || comecou) return; pararOuvir(); setTimeout(() => { if (!rec) m === "comando" ? ouvir(m, desde) : vigiar(); }, 500); }, 4000); // às vezes o Edge não começa nem avisa
+    if (m === "comando") mudar("ouvindo"); else if (fase === "parado") mudar("vigiando"); // ocupado, só presta atenção ao chamado
     if (m === "comando") { api("aquecer", {}).catch(() => {}); clearTimeout(relogioCartao); falaNaIlha("ouvindo espera", "Pode falar."); $("mDito").textContent = "Pode falar."; $("mResp").textContent = ""; pedirMicrofone(r); }
   } catch { rec = null; }
 }
@@ -603,9 +661,12 @@ function animar() { quadro ||= requestAnimationFrame(desenhar); }
 
 /* ---------- falar ---------- */
 const vozes = () => speechSynthesis.getVoices().filter(v => v.lang.startsWith("pt"));
+/* A voz do Kon é masculina: sem escolha da pessoa, usa uma voz natural de homem do Edge. */
+const VOZ_DO_BRAZ = /Ant[oôó]nio|Macerio|Donato|Fabio|Humberto|Julio|Nicolau|Valerio/;
 function listarVozes() {
   const v = vozes().sort((a, b) => (b.lang === "pt-BR") - (a.lang === "pt-BR") || b.name.includes("Natural") - a.name.includes("Natural"));
-  $("voz").replaceChildren(...v.map(x => new Option(x.name.replace("Microsoft ", ""), x.name, false, x.name === pref("voz"))));
+  const minha = (v.find(x => x.name === pref("voz")) || v.find(x => /Ant[oôó]nio/.test(x.name)) || v.find(x => x.lang === "pt-BR" && VOZ_DO_BRAZ.test(x.name)) || v[0])?.name;
+  $("voz").replaceChildren(...v.map(x => new Option(x.name.replace("Microsoft ", ""), x.name, false, x.name === minha)));
   if (!v.length) $("voz").append(new Option("Nenhuma voz em português encontrada", ""));
 }
 let fala = null, tempoFala = 0;
@@ -752,7 +813,7 @@ function pintaVersao(e) {
   if (baixando || b.disabled) vigiaVersao = setTimeout(() => atualizar().catch(() => {}), 1500);
 }
 $("vBotao").onclick = tenta(async () => {
-  if (est.atualizacao.fase === "pronta") { $("vTexto").textContent = "Instalando. O Braz vai fechar e abrir de novo."; pararOuvir(); await api("atualizacao", {acao: "instalar"}); return; }
+  if (est.atualizacao.fase === "pronta") { $("vTexto").textContent = "Instalando. O Kon vai fechar e abrir de novo."; pararOuvir(); await api("atualizacao", {acao: "instalar"}); return; }
   await api("atualizacao", {}); setTimeout(() => atualizar().catch(() => {}), 400);
 });
 $("iaPronta").onchange = tenta(async () => pinta(await api("config", {ia_pronta: $("iaPronta").checked})));
@@ -767,7 +828,7 @@ function pintaIa(e, ia) {
   const aviso = quais.includes("gemini") ? " No plano grátis do Gemini, o Google pode usar o que você envia para melhorar os produtos dele." : "";
   $("iaEstado").textContent = modoIa !== "escolho" && e.ia_baixa && !e.ia_baixa.pronto ? "A inteligência do PC está sendo baixada, só desta vez. Se quiser conversar agora, cole uma chave grátis no modo Automático." : modoIa === "local" ? (e.ia ? "A IA do PC está pronta, sem limite. Nada sai deste PC quando você conversa com ela." : "Instale o Ollama, baixe um modelo nele e volte aqui.")
     : modoIa === "auto" ? (e.ia ? "Pronto. As chaves são opcionais: com elas as respostas ficam melhores, e a IA do PC cobre quando faltar." : "Crie uma chave grátis em um dos dois sites e cole aqui. Ela fica cifrada neste computador.") + aviso
-    : e.ia ? `Pronto para usar o ${ia.nome}. ${["gemini", "groq"].includes(e.provedor) ? "Dentro do plano grátis não há cobrança." : `O uso é cobrado na sua conta em ${ia.site}.`}${aviso}` : `Sem chave, o Braz faz só os comandos do computador. Para conversar, crie uma chave em ${ia.site} e cole aqui. Ela fica cifrada neste computador.${aviso}`;
+    : e.ia ? `Pronto para usar o ${ia.nome}. ${["gemini", "groq"].includes(e.provedor) ? "Dentro do plano grátis não há cobrança." : `O uso é cobrado na sua conta em ${ia.site}.`}${aviso}` : `Sem chave, o Kon faz só os comandos do computador. Para conversar, crie uma chave em ${ia.site} e cole aqui. Ela fica cifrada neste computador.${aviso}`;
   const cara = JSON.stringify([modoIa, e.provedor, quais.map(q => p[q].tem_chave), e.ia]);
   if (cara === iaPintada) return; // não apaga uma chave que está sendo colada
   iaPintada = cara;
@@ -801,7 +862,7 @@ $("ajudaEmail").onclick = () => api("abrir", {ajuda: "email"});
 formulario("fAtalho", "atalho", f => ({nome: f.nome.value, alvo: f.alvo.value}));
 const escolheAlvo = tipo => tenta(async () => { const r = await api("atalho", {escolher: tipo}); if (r.caminho) $("fAtalho").alvo.value = r.caminho; });
 $("escolheArquivo").onclick = escolheAlvo("arquivo"); $("escolhePasta").onclick = escolheAlvo("pasta");
-const FUNCOES = [["🎵", "Música", "toca Djavan", "pausa a música", "próxima"], ["🔊", "Volume", "aumenta o som", "volume em 40%"], ["⛅", "Clima", "vai chover amanhã?", "como está o clima em Curitiba"], ["🗞️", "Notícias", "notícias", "notícias sobre tecnologia"], ["💱", "Cotações", "quanto está o dólar", "cotação do bitcoin", "100 euros em reais"], ["🧮", "Contas", "quanto é 15% de 230", "12 vezes 7 mais 3"], ["🌐", "Tradutor", "traduz para inglês bom dia meu amigo", "como se diz obrigado em japonês"], ["✅", "Tarefas", "adiciona tarefa comprar pão", "minhas tarefas"], ["🔔", "Lembretes", "me lembre de beber água em 30 minutos", "meus lembretes"], ["⏱️", "Timers e foco", "timer de 10 minutos", "modo foco 25"], ["📁", "Arquivos", "abre meu último download", "procura o arquivo relatório"], ["📬", "E-mail", "tenho e-mail novo?", "resume meus e-mails"], ["🎨", "Imagens", "cria uma imagem de um gato astronauta"], ["💬", "WhatsApp", "lê minhas mensagens", "responde a Ana dizendo já estou indo"], ["⬇️", "Baixar vídeo", "baixa o vídeo https://…"], ["🔒", "Tranca", "tranca o Braz"], ["🧠", "Memória", "guarde que sou vegetariano"], ["📋", "Copiados", "o que eu copiei?"], ["🖥️", "PC", "verifica meu PC", "tira um print", "brilho em 70%"], ["🚀", "Abrir", "abre a calculadora", "abre a pasta downloads"]];
+const FUNCOES = [["🎵", "Música", "toca Djavan", "pausa a música", "próxima"], ["🔊", "Volume", "aumenta o som", "volume em 40%"], ["⛅", "Clima", "vai chover amanhã?", "como está o clima em Curitiba"], ["🗞️", "Notícias", "notícias", "notícias sobre tecnologia"], ["💱", "Cotações", "quanto está o dólar", "cotação do bitcoin", "100 euros em reais"], ["🧮", "Contas", "quanto é 15% de 230", "12 vezes 7 mais 3"], ["🌐", "Tradutor", "traduz para inglês bom dia meu amigo", "como se diz obrigado em japonês"], ["✅", "Tarefas", "adiciona tarefa comprar pão", "minhas tarefas"], ["🔔", "Lembretes", "me lembre de beber água em 30 minutos", "meus lembretes"], ["⏱️", "Timers e foco", "timer de 10 minutos", "modo foco 25"], ["📁", "Arquivos", "abre meu último download", "procura o arquivo relatório"], ["📬", "E-mail", "tenho e-mail novo?", "resume meus e-mails"], ["🎨", "Imagens", "cria uma imagem de um gato astronauta"], ["💬", "WhatsApp", "lê minhas mensagens", "responde a Ana dizendo já estou indo"], ["⬇️", "Baixar vídeo", "baixa o vídeo https://…"], ["🔒", "Tranca", "tranca o Kon"], ["🧠", "Memória", "guarde que sou vegetariano"], ["📋", "Copiados", "o que eu copiei?"], ["🖥️", "PC", "verifica meu PC", "tira um print", "brilho em 70%"], ["🚀", "Abrir", "abre a calculadora", "abre a pasta downloads"]];
 $("funcoes").append(...FUNCOES.map(([ic, n, ...ex]) => cria("div", {className: "cx"}, cria("span", {textContent: ic}), cria("div", {}, cria("b", {textContent: n}), ...ex.map(x => cria("button", {type: "button", textContent: `“${x}”`, onclick: () => { abrir("inicio"); x.endsWith("…") ? ($("texto").value = x.slice(0, -9), $("texto").focus()) : enviar(x); }}))))));
 
 /* ---------- conexões ---------- */
@@ -849,7 +910,7 @@ async function destrancar(como) {
 }
 $("trava").onsubmit = ev => { ev.preventDefault(); destrancar({pin: $("pin").value}); };
 $("usarHello").onclick = () => destrancar({hello: true}); $("travaFecha").onclick = recolher;
-$("cxTranca").onsubmit = async ev => { ev.preventDefault(); const f = ev.target; await tenta(async () => { pinta(await api("tranca", {acao: "definir", novo: f.novo.value, pin: f.pin.value})); recado("PIN salvo. O Braz vai abrir trancado."); })(); f.reset(); };
+$("cxTranca").onsubmit = async ev => { ev.preventDefault(); const f = ev.target; await tenta(async () => { pinta(await api("tranca", {acao: "definir", novo: f.novo.value, pin: f.pin.value})); recado("PIN salvo. O Kon vai abrir trancado."); })(); f.reset(); };
 $("tirarPin").onclick = tenta(async () => { pinta(await api("tranca", {acao: "definir", novo: null, pin: $("cxTranca").pin.value})); $("cxTranca").reset(); recado("PIN removido."); });
 $("trancar").onclick = tenta(async () => pinta(await api("tranca", {acao: "trancar"})));
 
@@ -922,8 +983,8 @@ $("verMapa").onclick = () => { memoriaEmMapa = true; pintaMapa(); }; $("verLista
 
 /* ---------- busca no painel ---------- */
 const PROCURAVEIS = [...Object.entries(SECOES).map(([k, t]) => [t, SUB[k], () => abrir(k)]),
-  ...[["Seu nome", "aNome"], ["Cidade do clima", "aCidade"], ["Música preferida", "aPreferida"], ["Qual IA usar, chave da API, Gemini, Groq, ChatGPT, Claude", "modos"], ["Pesquisar na web", "web"], ["Atender “E aí, Braz”", "vigia"], ["Ler respostas em voz alta", "falar"], ["Continuar ouvindo", "seguir"], ["Trocar a voz", "voz"], ["Esconder a ilha", "sumir"], ["Tarefas no canto da tela", "verAba"], ["E-mail, Gmail", "cxEmail"], ["Tranca, PIN, rosto, Windows Hello", "cxTranca"], ["Contatos do WhatsApp", "cNome"], ["Encerrar o Braz", "encerrar"]].map(([t, id]) => [t, "Configurações", () => { abrir("ajustes"); $(id).scrollIntoView({block: "center"}); $(id).focus?.(); }]),
-  ...["Cor do robozinho", "Olhos", "Acessórios, coroa, boné, laço", "Tamanho na ilha"].map(t => [t, "Meu Braz", () => abrir("robo")]), ...FUNCOES.map(f => [f[1], f.slice(2).join(", "), () => abrir("funcoes")])];
+  ...[["Seu nome", "aNome"], ["Cidade do clima", "aCidade"], ["Música preferida", "aPreferida"], ["Qual IA usar, chave da API, Gemini, Groq, ChatGPT, Claude", "modos"], ["Pesquisar na web", "web"], ["Atender “Kon”", "vigia"], ["Ler respostas em voz alta", "falar"], ["Continuar ouvindo", "seguir"], ["Trocar a voz", "voz"], ["Esconder a ilha", "sumir"], ["Tarefas no canto da tela", "verAba"], ["E-mail, Gmail", "cxEmail"], ["Tranca, PIN, rosto, Windows Hello", "cxTranca"], ["Contatos do WhatsApp", "cNome"], ["Encerrar o Kon", "encerrar"]].map(([t, id]) => [t, "Configurações", () => { abrir("ajustes"); $(id).scrollIntoView({block: "center"}); $(id).focus?.(); }]),
+  ...["Cor do robozinho", "Olhos", "Acessórios, coroa, boné, laço", "Tamanho na ilha"].map(t => [t, "Meu Kon", () => abrir("robo")]), ...FUNCOES.map(f => [f[1], f.slice(2).join(", "), () => abrir("funcoes")])];
 const liso = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 $("busca").oninput = () => {
   const q = liso($("busca").value.trim()), achou = q ? PROCURAVEIS.filter(p => q.split(/\s+/).every(w => liso(p[0] + " " + p[1]).includes(w))).slice(0, 9) : [];
@@ -978,7 +1039,7 @@ async function gravarTela() {
     g.ondataavailable = e => { if (e.data.size) envia(e.data, false); };
     g.onstop = async () => {
       limpa(); const r = await envia(new Blob([]), true);
-      const t = falha ? falha.message : "Gravação salva em Vídeos, na pasta Braz.";
+      const t = falha ? falha.message : "Gravação salva em Vídeos, na pasta Kon.";
       $("gravado").replaceChildren(...(r?.nome ? [cria("div", {className: "it"}, cria("span", {textContent: "🎬"}), duas(r.nome, r.pasta), cria("button", {className: "pil", textContent: "Abrir", onclick: () => api("abrir", {achado: 0})}))] : []));
       if (!falha) expressar("conseguiu"); abrir("gravar", false); $("sub").textContent = t; dizer(t);
     };
@@ -1030,7 +1091,7 @@ async function novidades() {
         else if (e.tipo === "painel") abrir("inicio");
         else if (["copiados", "mudou"].includes(e.tipo)) atualizar();
       }
-    } catch { if (++falhas === 6) falhar("O Braz foi encerrado. Abra o aplicativo de novo."); await espera(falhas > 5 ? 5000 : 1000); }
+    } catch { if (++falhas === 6) falhar("O Kon foi encerrado. Abra o aplicativo de novo."); await espera(falhas > 5 ? 5000 : 1000); }
   }
 }
 $("oPadrao").onclick = () => mudarRobo({...ROBO_PADRAO});
