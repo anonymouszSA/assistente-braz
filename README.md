@@ -20,6 +20,8 @@ Na primeira vez, o Braz escolhe e baixa sozinho a inteligência certa para o seu
 
 Dá para trocar depois, em Configurações. Precisa de Windows 10 ou 11 de 64 bits com o Microsoft Edge.
 
+Enquanto você usa o PC, a inteligência fica carregada para responder em segundos: a Completa ocupa cerca de 6 GB da placa de vídeo. Ela sai sozinha quando um jogo abre em tela cheia, e dá para desligar isso em **Configurações > Inteligência**.
+
 ## Atualizações
 
 O Braz procura versões novas aqui no GitHub, baixa, confere a assinatura do arquivo e troca na próxima vez que abrir. Suas conversas e a inteligência continuam no lugar. Para atualizar na hora ou desligar isso: **Configurações > Atualizações**.

@@ -17,6 +17,7 @@ class Parado(BaseException):
 class _Pedido:
     def __init__(self):
         self.parou = False
+        self.parcial = ""  # o que a IA já escreveu, para a voz começar antes do fim
         self.ao_parar = []
 
 
@@ -57,6 +58,22 @@ def _chamar(f):
 def parou():
     p = getattr(_local, "atual", None)
     return bool(p and p.parou)
+
+
+def ao_vivo():
+    return getattr(_local, "atual", None) is not None
+
+
+def publicar(texto):
+    p = getattr(_local, "atual", None)
+    if p:
+        p.parcial = texto
+
+
+def parcial(id_):
+    with _trava:
+        p = _ativos.get(id_)
+    return p.parcial if p else ""
 
 
 def conferir():

@@ -128,6 +128,7 @@ def _estado():
         "ia_embutida": ia_local.embutida(),
         "ia_baixa": ia_local.situacao(),
         "atualizacao": atualizar.situacao(),
+        "ia_pronta": cfg.get("ia_pronta", True) is True,
         "provedor": provedor,
         "modelo": modelo,
         "provedores": {p: {**d, "tem_chave": bool(cfg.get(dados.CAMPO_CHAVE.get(p)))} for p, d in cerebro.provedores().items()},
@@ -240,7 +241,7 @@ def configurar(corpo):
         if dona and dona != destino or destino == "claude" and not dona:
             nome = cerebro.PROVEDORES[destino]["nome"]
             raise ValueError(f"Essa chave é do {cerebro.PROVEDORES[dona]['nome']}, não do {nome}." if dona else f"Essa chave não parece ser do {nome}.")
-    if not all(isinstance(corpo.get(c, False), bool) for c in ("acesso_total", "pesquisa_web", "copiados", "whatsapp", "sempre_ouvir", "atualizar_sozinho")):
+    if not all(isinstance(corpo.get(c, False), bool) for c in ("acesso_total", "pesquisa_web", "copiados", "whatsapp", "sempre_ouvir", "atualizar_sozinho", "ia_pronta")):
         raise ValueError("Valor inválido.")
     if not all(isinstance(corpo.get(c) or "", str) for c in ("nome", "preferida", "cidade", "chave")):
         raise ValueError("Valor inválido.")
@@ -495,6 +496,12 @@ def avisar_versao(versao):
                       hora=f"{datetime.now():%H:%M}", fala="Tenho uma atualização pronta.")
 
 
+def vigiar_ia():
+    import cerebro
+
+    cerebro.vigiar_ia()
+
+
 def aquecer(_):
     import cerebro
 
@@ -592,7 +599,8 @@ class Pedido(BaseHTTPRequestHandler):
         if url.path == "/api/andamento":
             import computador
 
-            return self._enviar(200, computador.andamento())
+            id_ = parse_qs(url.query).get("pedido", [""])[0]
+            return self._enviar(200, {**computador.andamento(), "parcial": "" if conexoes.trancado() else parada.parcial(id_)})
         if url.path == "/api/eventos":
             try:
                 desde = int(parse_qs(url.query).get("desde", ["-1"])[0])
@@ -724,6 +732,7 @@ def main():
     if atualizar.ao_abrir():
         return  # o instalador troca os arquivos e abre o Braz de novo
     servidor = _servidor = Servidor(("127.0.0.1", PORTA), Pedido)
+    threading.Thread(target=vigiar_ia, daemon=True).start()
     threading.Thread(target=atualizar.vigiar, args=(avisar_versao,), daemon=True).start()
     threading.Thread(target=vigiar_lembretes, daemon=True).start()
     threading.Thread(target=__import__, args=("cerebro",), daemon=True).start()  # adianta a carga

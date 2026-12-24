@@ -367,7 +367,7 @@ async function enviar(texto, porVoz = false) {
   texto = texto.trim();
   if ((!texto && !anexos.length) || fase === "pensando") return;
   if (gravacao && /^(par|encerr|termin|finaliz)\S* .*grava/i.test(texto)) { $("texto").value = ""; pararOuvir(); mudar("parado"); return gravacao.parar(); }
-  jornal = null; calar(); pararOuvir(); clearTimeout(relogioCartao);
+  interromper(); pararOuvir(); clearTimeout(relogioCartao);
   const mandar = anexos, g = ++geracao;
   anexos = []; pintaAnexos();
   const pergunta = [texto, ...mandar.map(a => a.nome)].filter(Boolean).join("\n");
@@ -376,34 +376,38 @@ async function enviar(texto, porVoz = false) {
   $("texto").value = "";
   mudar("pensando", fazendo(texto)); vigiar();
   const pedido = pedidoAtual = crypto.randomUUID();
-  let r;
-  const olho = setInterval(() => acompanhar(g), 600);
+  let r, olhando = false;
+  emCurso = g;
+  const olho = setInterval(async () => { if (olhando) return; olhando = true; await acompanhar(g, pedido); olhando = false; }, 200);
   try { r = await api("mensagem", {texto, conversa, pedido, anexos: mandar}); }
   catch (e) { r = {resposta: e instanceof TypeError ? "O Braz foi encerrado. Abra o aplicativo de novo." : e.message, origem: "erro", conversa}; }
-  clearInterval(olho);
+  clearInterval(olho); if (emCurso === g) emCurso = 0;
   if (g === geracao && atual === "vPedido") voltarDoPedido();
   await atualizar().catch(() => {});
   if (g !== geracao) { if (interrompida === g && !conversa) conversa = r.conversa; return; }
   conversa = r.conversa;
   balao("braz", r.resposta, r.origem === "erro");
   $("mResp").textContent = r.resposta;
-  mudar("parado");
+  const jaFalando = fala?.parcial === g && r.resposta.startsWith(fala.dito); // começou a falar antes de terminar de escrever
+  if (!jaFalando) { calar(); mudar("parado"); }
   $("sitTexto").textContent = r.resposta;
   if (r.cartao?.tipo === "noticias") { aberto = false; jornal = {lista: r.cartao.noticias, i: 0}; return noticia(0); }
   const visual = cartao(r.cartao);
   if (r.cartao?.secao === "modo") return dizer(r.resposta, () => ouvir("comando"));
   if (r.origem === "erro") expressar("chorando", 3500);
   const segue = querSeguir() && r.origem !== "erro" && (!visual || ["relogio", "clima", "dado", "timer", "tarefas", "imagem"].includes(r.cartao.tipo)) && !/^(obrigad|valeu|par[ae]|chega|tchau|nada|sil[eê]ncio)/i.test(texto);
-  dizer(r.resposta, porVoz && (r.resposta.trim().endsWith("?") || segue) ? async () => { if (visual && !aberto) { await espera(3500); if (g !== geracao || !["parado", "vigiando"].includes(fase) || modo === "comando") return; } ouvir("comando"); } : () => { if (!aberto) porUmTempo(visual ? 5000 : 1800); vigiar(); }, visual);
+  const diz = jaFalando ? completar : dizer;
+  diz(r.resposta, porVoz && (r.resposta.trim().endsWith("?") || segue) ? async () => { if (visual && !aberto) { await espera(3500); if (g !== geracao || !["parado", "vigiando"].includes(fase) || modo === "comando") return; } ouvir("comando"); } : () => { if (!aberto) porUmTempo(visual ? 5000 : 1800); vigiar(); }, visual);
 }
 
 /* ---------- autorização ---------- */
 let pedindo = null;
-async function acompanhar(g) {
-  const a = await api("andamento").catch(() => null);
+async function acompanhar(g, pedido) {
+  const a = await api("andamento?pedido=" + pedido).catch(() => null);
   if (!a) return;
   if (g !== geracao) return a.pendentes.forEach(p => api("decidir", {id: p.id, permitir: false})); // conversa abandonada
   if (fase === "pensando" && a.acao && atual !== "vPedido") situar(curta(a.acao));
+  if (a.parcial && emCurso === g) adiantar(g, a.parcial);
   const p = a.pendentes[0];
   if (!p) { if (pedindo) { pedindo = null; voltarDoPedido(); } return; }
   if (pedindo === p.id) return;
@@ -531,11 +535,11 @@ function falarComBraz() {
   ouvir("comando");
 }
 /* Para o que estiver acontecendo: a fala, a IA e o comando em andamento no computador. */
-let pedidoAtual = "", interrompida = -1;
+let pedidoAtual = "", interrompida = -1, emCurso = 0;
 function interromper() {
   jornal = null; calar();
-  if (fase !== "pensando") return;
-  interrompida = geracao++; pedindo = null; // a resposta que chegar depois é ignorada
+  if (!emCurso) { if (fase === "pensando") mudar("parado"); return; }
+  emCurso = 0; interrompida = geracao++; pedindo = null; // a resposta que chegar depois é ignorada
   api("parar", {pedido: pedidoAtual}).catch(() => {});
   mudar("parado");
 }
@@ -607,20 +611,47 @@ function listarVozes() {
 let fala = null, tempoFala = 0;
 function dizer(texto, fim = () => { if (!aberto) porUmTempo(1800); vigiar(); }, temCartao = false) {
   calar(); if (modo !== "vigia") pararOuvir();
-  const minha = fala = {texto};
-  const acabou = () => { if (fala !== minha) return; clearTimeout(tempoFala); fala = null; mudar("parado"); fim(); };
+  const minha = fala = {texto, fim, abertas: 0, fechada: true};
   $("sitTexto").textContent = texto;
   mudar("falando"); vigiar();
   if (!temCartao) falaNaIlha("falando", texto);
   animar();
   const leitura = 1800 + texto.length * 62;
-  if (!(pref("falar") ?? true)) { tempoFala = setTimeout(acabou, leitura); return; }
-  const u = minha.u = new SpeechSynthesisUtterance(texto);
+  if (!(pref("falar") ?? true)) { tempoFala = setTimeout(() => acabou(minha), leitura); return; }
+  tempoFala = setTimeout(() => acabou(minha), leitura * 2 + 8000); // se a voz travar, a ilha não fica presa
+  falarTrecho(minha, texto);
+}
+function acabou(f) { if (fala !== f) return; clearTimeout(tempoFala); fala = null; mudar("parado"); f.fim(); }
+function falarTrecho(f, texto) {
+  const u = new SpeechSynthesisUtterance(texto);
+  (f.us ??= []).push(u); // sem guardar, o navegador pode descartar a fala antes do fim
   u.lang = "pt-BR"; u.voice = vozes().find(v => v.name === $("voz").value) || null;
   u.onboundary = () => { impulso = 1; };
-  u.onend = u.onerror = acabou;
-  tempoFala = setTimeout(acabou, leitura * 2 + 8000); // se a voz travar, a ilha não fica presa
+  let foi = false;
+  u.onend = u.onerror = () => { if (foi) return; foi = true; if (!--f.abertas && f.fechada) acabou(f); };
+  f.abertas++;
   speechSynthesis.speak(u);
+}
+/* A IA ainda está escrevendo: fala as frases que já terminaram. */
+function adiantar(g, parcial) {
+  if (g !== geracao || !(pref("falar") ?? true) || atual === "vPedido" || fala && fala.parcial !== g) return;
+  const dito = fala?.dito || "";
+  if (!parcial.startsWith(dito)) return;
+  const m = parcial.slice(dito.length).match(/^[\s\S]*[.!?…:](?=\s)(?<!\b\d+\.)/);
+  if (!m || (dito + m[0]).trim().length < 12) return;
+  if (!fala) { fala = {parcial: g, dito: "", texto: "", fim() {}, abertas: 0, fechada: false}; mudar("falando"); vigiar(); animar(); }
+  fala.dito += m[0]; fala.texto = parcial;
+  $("sitTexto").textContent = $("mResp").textContent = fala.dito;
+  falaNaIlha("falando", fala.dito.trim());
+  falarTrecho(fala, m[0].trim());
+}
+/* A resposta terminou de ser escrita e a fala já tinha começado: fala só o que falta. */
+function completar(texto, fim, temCartao = false) {
+  const f = fala, resto = texto.slice(f.dito.length).trim();
+  f.texto = texto; f.fim = fim; f.fechada = true;
+  if (!temCartao) falaNaIlha("falando", texto);
+  clearTimeout(tempoFala); tempoFala = setTimeout(() => acabou(f), (1800 + texto.length * 62) * 2 + 8000);
+  if (resto) falarTrecho(f, resto); else if (!f.abertas) acabou(f);
 }
 function calar() { clearTimeout(tempoFala); const tinha = fala; fala = null; speechSynthesis.cancel(); if (tinha) mudar("parado"); }
 
@@ -704,7 +735,7 @@ function pintaVersao(e) {
     : f === "disponível" ? `Existe a versão ${v.nova}.` : f === "erro" ? `Não consegui atualizar: ${v.erro}.` : f === "em dia" ? "Você já tem a mais nova." : "");
   b.hidden = $("vLiga").hidden = !v.instalado;
   b.textContent = f === "pronta" ? "Instalar agora" : "Procurar atualização"; b.classList.toggle("cheia", f === "pronta"); b.disabled = ["procurando", "baixando"].includes(f);
-  $("vSozinho").checked = v.sozinho;
+  $("vSozinho").checked = v.sozinho; $("iaPronta").checked = e.ia_pronta; $("ligaPronta").hidden = !["auto", "local"].includes(e.provedor);
   const i = e.ia_baixa, baixando = !!(i && i.fase);
   document.querySelectorAll(".baixaIa").forEach(c => {
     c.hidden = !baixando; if (!baixando) return;
@@ -724,6 +755,7 @@ $("vBotao").onclick = tenta(async () => {
   if (est.atualizacao.fase === "pronta") { $("vTexto").textContent = "Instalando. O Braz vai fechar e abrir de novo."; pararOuvir(); await api("atualizacao", {acao: "instalar"}); return; }
   await api("atualizacao", {}); setTimeout(() => atualizar().catch(() => {}), 400);
 });
+$("iaPronta").onchange = tenta(async () => pinta(await api("config", {ia_pronta: $("iaPronta").checked})));
 $("vSozinho").onchange = tenta(async () => pinta(await api("config", {atualizar_sozinho: $("vSozinho").checked})));
 
 /* ---------- cérebro ---------- */
@@ -962,7 +994,7 @@ function aviso(e) {
   const externo = !["timer", "lembrete"].includes(e.motivo); // mensagem do WhatsApp ou vídeo baixado
   if (!externo) { balao("braz", (e.motivo === "timer" ? "" : "Lembrete: ") + e.texto); $("sino").classList.add("sinal"); }
   atualizar().catch(() => {});
-  if (fase === "ouvindo" || fase === "pensando" || atual === "vPedido") return;
+  if (fase === "ouvindo" || fase === "pensando" || emCurso || atual === "vPedido") return;
   jornal = null; geracao++;
   expressar("surpreso", 4000);
   $("aIcone").textContent = {timer: "⏱️", whatsapp: "💬", video: "🎬"}[e.motivo] || "🔔"; $("aRot").textContent = `${e.rotulo || (e.motivo === "timer" ? "Timer" : "Lembrete")} · ${e.hora}`; $("aTexto").textContent = e.texto;

@@ -1,5 +1,6 @@
 """Conversa com a IA escolhida (Claude ou ChatGPT), que também pode acionar as ações do computador."""
 import base64
+import ctypes
 import json
 import os
 import re
@@ -8,9 +9,11 @@ import time
 import urllib.request
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import anthropic
 import openai
+from openai.types.chat import ChatCompletionMessage
 from anthropic import beta_tool
 
 import acoes
@@ -109,6 +112,89 @@ def aquecer():
             urllib.request.urlopen(PROVEDORES["local"]["endereco"].removesuffix("/v1") + "/api/generate", pedido, timeout=120).close()
     except (OSError, SemAcesso):
         pass
+
+
+# ---------- IA sempre pronta ----------
+# Carregar o modelo leva uns 20 segundos; responder com ele carregado, 1 ou 2.
+
+NAVEGADORES = {"msedge.exe", "chrome.exe", "firefox.exe", "opera.exe", "brave.exe"}
+_ultimo_uso = 0.0
+
+
+class _Entrada(ctypes.Structure):
+    _fields_ = [("tamanho", ctypes.c_uint), ("quando", ctypes.c_uint)]
+
+
+def _parado_ha():
+    """Segundos desde o último toque no teclado ou no mouse."""
+    e = _Entrada(ctypes.sizeof(_Entrada))
+    ctypes.windll.user32.GetLastInputInfo(ctypes.byref(e))
+    return ((ctypes.windll.kernel32.GetTickCount() - e.quando) & 0xFFFFFFFF) / 1000
+
+
+def _jogando():
+    """Há um programa em tela cheia que não é navegador: provavelmente um jogo, que precisa da placa de vídeo."""
+    import psutil
+
+    estado, dono = ctypes.c_int(), ctypes.c_ulong()
+    ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(estado))
+    if estado.value not in (2, 3):  # tela cheia comum, tela cheia de jogo
+        return False
+    u = ctypes.windll.user32
+    u.GetForegroundWindow.restype = ctypes.c_void_p
+    u.GetWindowThreadProcessId(ctypes.c_void_p(u.GetForegroundWindow()), ctypes.byref(dono))
+    try:
+        return psutil.Process(dono.value).name().lower() not in NAVEGADORES
+    except psutil.Error:
+        return True
+
+
+def _na_tomada():
+    import psutil
+
+    b = psutil.sensors_battery()
+    return b is None or b.power_plugged is not False
+
+
+def _carregar(modelo, por):
+    pedido = json.dumps({"model": modelo, "keep_alive": por}).encode()
+    urllib.request.urlopen(PROVEDORES["local"]["endereco"].removesuffix("/v1") + "/api/generate", pedido, timeout=180).close()
+
+
+def cuidar_da_ia(carregada):
+    """Uma volta da vigia: deixa a IA carregada durante o uso do PC e a tira da placa durante um jogo. Devolve se ela ficou carregada."""
+    import psutil
+
+    if dados.ler("config").get("ia_pronta", True) is not True or escolha()[0] not in ("auto", "local") or not modelos_locais():
+        return False
+    try:
+        provedor, modelo = candidatos()[0]
+    except SemAcesso:
+        return False
+    if provedor != "local":
+        return False
+    if _jogando():
+        if carregada and time.time() - _ultimo_uso > 180:
+            _carregar(modelo, 0)
+            return False
+        return carregada
+    pouca_memoria = ia_local.sem_placa and psutil.virtual_memory().total < 15 * 1024**3
+    if _parado_ha() > 1800 or not _na_tomada() or pouca_memoria:
+        return carregada  # vence sozinha em 10 minutos
+    _carregar(modelo, "10m")
+    return True
+
+
+def vigiar_ia():
+    carregada = False
+    time.sleep(6)
+    while True:
+        try:
+            carregada = cuidar_da_ia(carregada)
+        except Exception as e:
+            logging.warning("ia pronta: %s", e)
+            carregada = False
+        time.sleep(45)
 
 
 def provedores():
@@ -760,7 +846,31 @@ def _bloco_anexo_compativel(anexo):
 # Modelos pequenos às vezes dizem que fizeram sem fazer: nestes pedidos, o Braz confere.
 _ACAO = re.compile(r"\b(anot[ae]|adicion[ae]|coloc[ae]|coloque|bot[ae]|põe|cri[ae]|me lembr[ae]|lembre-me|guard[ae]|memoriz[ae]|abr[ae]|abre|toc[ae]|toque|aument[ae]|diminu[ia]|abaix[ae])\b", re.I)
 _DISSE_QUE_FEZ = re.compile(r"\b(anotei|anotad[ao]|adicion(ei|ad[ao])|criei|criad[ao]|coloquei|colocad[ao]|guard(ei|ad[ao])|salv(ei|[ao])|abri|abert[ao]|ajust(ei|ad[ao])|com sucesso|nada foi feito)\b", re.I)
+SO_AGIR = ("Você é o Braz, assistente do computador, e fala português. Quando o usuário pede uma ação, chame a ferramenta. Nunca diga que fez algo sem chamar a "
+           "ferramenta. Responda em uma ou duas frases curtas.")
 NAO_FEZ = 'Entendi o pedido, mas não consegui fazer. Tente mais direto, como "anota tarefa pagar a luz" ou "abre o YouTube".'
+
+
+def _escrever_ao_vivo(cliente, opcoes):
+    """Recebe a resposta aos poucos e vai publicando o texto, para a voz começar na primeira frase."""
+    texto, chamadas, fim = "", {}, None
+    with cliente.chat.completions.create(**opcoes, stream=True) as pedacos:
+        for pedaco in pedacos:
+            parada.conferir()
+            if not pedaco.choices:
+                continue
+            c = pedaco.choices[0]
+            fim = c.finish_reason or fim
+            if c.delta.content:
+                texto += c.delta.content
+                parada.publicar(texto.lstrip())
+            for t in c.delta.tool_calls or []:
+                junta = chamadas.setdefault(t.index, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+                junta["id"] = t.id or junta["id"]
+                junta["function"]["name"] += t.function.name or ""
+                junta["function"]["arguments"] += t.function.arguments or ""
+    mensagem = ChatCompletionMessage.model_validate({"role": "assistant", "content": texto, **({"tool_calls": list(chamadas.values())} if chamadas else {})})
+    return SimpleNamespace(finish_reason=fim, message=mensagem)
 
 
 def _perguntar_compativel(cliente, provedor, modelo, instrucoes, historico, pergunta, anexos, disponiveis, passos, feitas):
@@ -780,24 +890,32 @@ def _perguntar_compativel(cliente, provedor, modelo, instrucoes, historico, perg
                  *historico, {"role": "user", "content": conteudo if anexos else pergunta}]
     opcoes = {"tools": [{"type": "function", "function": {"name": f.name, "description": f.description, "parameters": f.input_schema}} for f in disponiveis]} if disponiveis else {}
     opcoes["reasoning_effort"] = "none" if provedor == "local" else "low"  # no PC, pensar antes de falar demora demais
+    global _ultimo_uso
+    if provedor == "local":
+        _ultimo_uso = time.time()
     cobrar = provedor == "local" and disponiveis and _ACAO.search(pergunta)
     cobrado = False
     for _ in range(passos):
-        r = cliente.chat.completions.create(model=modelo, messages=mensagens, max_completion_tokens=1500 if provedor in ("groq", "local") else 8000, **opcoes)
-        escolhida = r.choices[0]
+        opcoes.update(model=modelo, messages=mensagens, max_completion_tokens=1500 if provedor in ("groq", "local") else 8000)
+        if provedor == "local" and not cobrar and not cobrado and parada.ao_vivo():
+            escolhida = _escrever_ao_vivo(cliente, opcoes)
+        else:
+            escolhida = cliente.chat.completions.create(**opcoes).choices[0]
         m, resposta = escolhida.message, (escolhida.message.content or "").strip()
         if escolhida.finish_reason == "content_filter":
             return RECUSA
         if not m.tool_calls and cobrar and resposta:
             cobrar = False
             # medido com o Qwen3 4B: com todas as ferramentas ele age em 1 de 6 pedidos; só com as do dia a dia e sem histórico, em 6 de 6
-            mensagens = [mensagens[0], {"role": "user", "content": pergunta}]
+            # e com o Qwen3 8B: com as instruções completas, 6 de 12; com a instrução curta, 12 de 12
+            mensagens = [{"role": "system", "content": SO_AGIR}, {"role": "user", "content": pergunta}]
             opcoes["tools"] = [f for f in opcoes["tools"] if f["function"]["name"] in _LEVES]
-            cobrado = True
+            cobrado, primeira = True, resposta + (CORTADA if escolhida.finish_reason == "length" else "")
             continue
         cobrar = False
-        if not m.tool_calls and cobrado and _DISSE_QUE_FEZ.search(resposta):
-            return NAO_FEZ
+        if not m.tool_calls and cobrado:
+            # nem insistindo quis usar uma ferramenta: era conversa, e a primeira resposta vale, a não ser que afirme ter feito algo
+            return NAO_FEZ if len(primeira) < 200 and _DISSE_QUE_FEZ.search(primeira) else primeira
         if m.tool_calls:
             cobrado = False
         if not m.tool_calls:

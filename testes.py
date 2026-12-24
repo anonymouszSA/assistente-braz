@@ -430,7 +430,7 @@ class Gratis(unittest.TestCase):
             ApiFalsa.respostas[:] = [self.fala("Anotei!"), self.fala("A tarefa foi anotada com sucesso.")]
             self.assertEqual(cerebro.responder("anota pagar a luz")[0], cerebro.NAO_FEZ)
             ApiFalsa.respostas[:] = [self.fala("Misture tudo."), self.fala("Misture tudo e asse.")]
-            self.assertEqual(cerebro.responder("como se cria um bolo")[0], "Misture tudo e asse.")
+            self.assertEqual(cerebro.responder("como se cria um bolo")[0], "Misture tudo.")
             ApiFalsa.respostas[:] = [self.fala("Oi!")]
             self.assertEqual(cerebro.responder("como você está hoje")[0], "Oi!")
 
@@ -859,7 +859,7 @@ class Novidades(unittest.TestCase):
         self.assertIn("2 tarefas", self.diz("minhas tarefas"))
         for frase, item in (("anota nas minhas tarefas que preciso ligar para o dentista amanhã", "ligar para o dentista amanhã"),
                             ("Anota aí que preciso levar o carro na oficina, põe nas minhas tarefas", "levar o carro na oficina"),
-                            ("coloca na lista de tarefas: comprar ração", "comprar ração"), ("adiciona comprar leite nas minhas tarefas", "comprar leite")):
+                            ("coloca na lista de tarefas: comprar ração", "comprar ração"), ("anota aí que preciso comprar pilha", "comprar pilha"), ("anota aí comprar pilha", "comprar pilha"), ("adiciona comprar leite nas minhas tarefas", "comprar leite")):
             self.assertEqual(self.diz(frase), f"Tarefa anotada: {item}.")
             dados.remover("tarefas", next(t["id"] for t in dados.ler("tarefas") if t["texto"] == item))
         self.assertIn("pagar a luz", self.diz("concluir tarefa pagar a luz"))
@@ -1189,6 +1189,59 @@ class Interromper(unittest.TestCase):
             r, tempo = self.pede(lambda: cerebro.responder("oi"), "p5")
         self.assertEqual(r["origem"], "parado")
         self.assertLess(tempo, 4)
+
+
+class Rapidez(unittest.TestCase):
+    """IA sempre carregada durante o uso, fora da placa durante jogos, e texto publicado enquanto é escrito."""
+
+    def volta(self, carregada=False, jogando=False, parado=0, tomada=True, uso=0.0, provedor="local"):
+        with mock.patch.object(cerebro, "modelos_locais", return_value={"local:braz": "braz"}), mock.patch.object(cerebro, "candidatos", return_value=[(provedor, "braz")]), \
+                mock.patch.object(cerebro, "_jogando", return_value=jogando), mock.patch.object(cerebro, "_parado_ha", return_value=parado), mock.patch.object(cerebro, "_na_tomada", return_value=tomada), \
+                mock.patch.object(cerebro, "_ultimo_uso", uso), mock.patch.object(cerebro, "_carregar") as c:
+            ficou = cerebro.cuidar_da_ia(carregada)
+            return ficou, [x.args[1] for x in c.call_args_list]
+
+    def test_quando_carregar_e_quando_soltar(self):
+        dados.salvar_config({"modelo": "auto"})
+        self.assertEqual(self.volta(), (True, ["10m"]))
+        self.assertEqual(self.volta(True, jogando=True), (False, [0]))
+        self.assertEqual(self.volta(False, jogando=True), (False, []))
+        self.assertEqual(self.volta(True, jogando=True, uso=time.time()), (True, []))  # conversando durante o jogo
+        self.assertEqual(self.volta(parado=4000), (False, []))
+        self.assertEqual(self.volta(tomada=False), (False, []))
+        self.assertEqual(self.volta(provedor="gemini"), (False, []))
+        dados.salvar_config({"ia_pronta": False})
+        self.assertEqual(self.volta(), (False, []))
+        dados.salvar_config({"ia_pronta": True})
+        self.assertIsInstance(cerebro._jogando(), bool)
+        self.assertGreaterEqual(cerebro._parado_ha(), 0)
+
+    def pedacos(self, *deltas, fim="stop"):
+        from openai.types.chat import ChatCompletionChunk
+
+        for i, d in enumerate([*deltas, {}]):
+            yield ChatCompletionChunk.model_validate({"id": "x", "created": 1, "model": "m", "object": "chat.completion.chunk",
+                                                      "choices": [{"index": 0, "delta": d, "finish_reason": fim if i == len(deltas) else None}]})
+
+    def cliente(self, *deltas, **k):
+        from contextlib import nullcontext
+
+        c = mock.Mock()
+        c.chat.completions.create.return_value = nullcontext(self.pedacos(*deltas, **k))
+        return c
+
+    def test_escreve_ao_vivo(self):
+        with parada.pedido("v1"):
+            r = cerebro._escrever_ao_vivo(self.cliente({"content": " Oi."}, {"content": " Tudo bem?"}), {})
+            self.assertEqual((r.message.content, r.finish_reason, parada.parcial("v1")), (" Oi. Tudo bem?", "stop", "Oi. Tudo bem?"))
+            self.assertIsNone(r.message.tool_calls)
+            t = lambda **f: {"tool_calls": [{"index": 0, **f}]}
+            r = cerebro._escrever_ao_vivo(self.cliente(t(id="a", type="function", function={"name": "criar_tarefa", "arguments": '{"tex'}), t(function={"arguments": 'to": "x"}'}), fim="tool_calls"), {})
+            self.assertEqual((r.message.tool_calls[0].function.name, r.message.tool_calls[0].function.arguments), ("criar_tarefa", '{"texto": "x"}'))
+            parada.parar("v1")
+            with self.assertRaises(parada.Parado):
+                cerebro._escrever_ao_vivo(self.cliente({"content": "a"}), {})
+        self.assertEqual(parada.parcial("v1"), "")
 
 
 if __name__ == "__main__":
