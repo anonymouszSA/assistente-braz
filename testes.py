@@ -1194,27 +1194,41 @@ class Interromper(unittest.TestCase):
 class Rapidez(unittest.TestCase):
     """IA sempre carregada durante o uso, fora da placa durante jogos, e texto publicado enquanto é escrito."""
 
-    def volta(self, carregada=False, jogando=False, parado=0, tomada=True, uso=0.0, provedor="local"):
+    def volta(self, carregada=False, jogando=False, parado=0, tomada=True, uso=0.0, provedor="local", quente=False):
         with mock.patch.object(cerebro, "modelos_locais", return_value={"local:braz": "braz"}), mock.patch.object(cerebro, "candidatos", return_value=[(provedor, "braz")]), \
                 mock.patch.object(cerebro, "_jogando", return_value=jogando), mock.patch.object(cerebro, "_parado_ha", return_value=parado), mock.patch.object(cerebro, "_na_tomada", return_value=tomada), \
-                mock.patch.object(cerebro, "_ultimo_uso", uso), mock.patch.object(cerebro, "_carregar") as c:
-            ficou = cerebro.cuidar_da_ia(carregada)
-            return ficou, [x.args[1] for x in c.call_args_list]
+                mock.patch.object(cerebro, "_na_memoria", return_value=carregada), mock.patch.object(cerebro, "_quente", quente), \
+                mock.patch.object(cerebro, "_ultimo_uso", uso), mock.patch.object(cerebro, "_carregar") as c, mock.patch.object(cerebro, "_esquentar") as e:
+            cerebro.cuidar_da_ia()
+            return [x.args[1] for x in c.call_args_list], e.call_count
 
     def test_quando_carregar_e_quando_soltar(self):
         dados.salvar_config({"modelo": "auto"})
-        self.assertEqual(self.volta(), (True, ["10m"]))
-        self.assertEqual(self.volta(True, jogando=True), (False, [0]))
-        self.assertEqual(self.volta(False, jogando=True), (False, []))
-        self.assertEqual(self.volta(True, jogando=True, uso=time.time()), (True, []))  # conversando durante o jogo
-        self.assertEqual(self.volta(parado=4000), (False, []))
-        self.assertEqual(self.volta(tomada=False), (False, []))
-        self.assertEqual(self.volta(provedor="gemini"), (False, []))
+        self.assertEqual(self.volta(), (["10m"], 1))
+        self.assertEqual(self.volta(True, quente=True), (["10m"], 0))  # já aquecida: só renova
+        self.assertEqual(self.volta(False, quente=True), (["10m"], 1))  # tinha saído da memória
+        self.assertEqual(self.volta(True, jogando=True), ([0], 0))
+        self.assertEqual(self.volta(False, jogando=True), ([], 0))
+        self.assertEqual(self.volta(True, jogando=True, uso=time.time()), ([], 0))  # conversando durante o jogo
+        self.assertEqual(self.volta(parado=4000), ([], 0))
+        self.assertEqual(self.volta(tomada=False), ([], 0))
+        self.assertEqual(self.volta(provedor="gemini"), ([], 0))
         dados.salvar_config({"ia_pronta": False})
-        self.assertEqual(self.volta(), (False, []))
+        self.assertEqual(self.volta(), ([], 0))
         dados.salvar_config({"ia_pronta": True})
         self.assertIsInstance(cerebro._jogando(), bool)
         self.assertGreaterEqual(cerebro._parado_ha(), 0)
+
+    def test_esquenta_com_o_mesmo_comeco_do_pedido_real(self):
+        """Só adianta se as instruções e as ferramentas forem as mesmas: é isso que a IA reaproveita."""
+        with mock.patch.object(cerebro, "_cliente") as c:
+            cerebro._esquentar("braz")
+            antes = c.return_value.chat.completions.create.call_args.kwargs
+        with mock.patch.object(cerebro, "_cliente") as c, mock.patch.object(cerebro, "candidatos", return_value=[("local", "braz")]):
+            c.return_value.chat.completions.create.return_value.choices = [mock.Mock(finish_reason="stop", message=mock.Mock(content="Oi", tool_calls=None))]
+            cerebro.responder("oi")
+            depois = c.return_value.chat.completions.create.call_args.kwargs
+        self.assertEqual((antes["messages"][0], antes["tools"]), (depois["messages"][0], depois["tools"]))
 
     def pedacos(self, *deltas, fim="stop"):
         from openai.types.chat import ChatCompletionChunk

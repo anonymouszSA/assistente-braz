@@ -12,7 +12,7 @@ from pathlib import Path
 
 import dados
 
-VERSAO = "1.3.0"
+VERSAO = "1.3.1"
 REPO = "anonymouszSA/assistente-braz"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 ORIGEM = f"https://github.com/{REPO}/releases/download/"

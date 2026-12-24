@@ -14,7 +14,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Instalador do Assistente Braz")]
 [assembly: AssemblyProduct("Assistente Braz")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
 
 /// O pacote vai no fim do próprio instalador: [programa][zip][tamanho do zip][SHA-256 do zip]["BRAZPACK"].
 class Pacote : Stream {

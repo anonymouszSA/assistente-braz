@@ -161,39 +161,61 @@ def _carregar(modelo, por):
     urllib.request.urlopen(PROVEDORES["local"]["endereco"].removesuffix("/v1") + "/api/generate", pedido, timeout=180).close()
 
 
-def cuidar_da_ia(carregada):
-    """Uma volta da vigia: deixa a IA carregada durante o uso do PC e a tira da placa durante um jogo. Devolve se ela ficou carregada."""
+def _na_memoria(modelo):
+    with urllib.request.urlopen(PROVEDORES["local"]["endereco"].removesuffix("/v1") + "/api/ps", timeout=5) as r:
+        return any(m["model"].removesuffix(":latest") == modelo.removesuffix(":latest") for m in json.load(r)["models"])
+
+
+def _esquentar(modelo):
+    """Os primeiros pedidos preparam a placa e leem as instruções, o que pode levar meio minuto. Faz isso antes de a pessoa perguntar."""
+    instrucoes, ferramentas = _contexto()
+    ferramentas = _para_a_ia_do_pc(ferramentas)
+    pedidos = [(instrucoes + SEM_WEB, ferramentas)]
+    if not ia_local.sem_placa:  # a placa compila cada tamanho de texto na primeira vez: passa também pelo pedido curto das ações
+        pedidos.insert(0, (SO_AGIR, [f for f in ferramentas if f.name in _LEVES]))
+    for sistema, usadas in pedidos:  # o normal por último: é o que fica pronto na memória
+        _cliente("local").chat.completions.create(model=modelo, max_completion_tokens=12, reasoning_effort="none", tools=_formato_compativel(usadas),
+                                                  messages=[{"role": "system", "content": sistema}, {"role": "user", "content": "oi, tudo bem com você?"}])
+
+
+_quente = False
+
+
+def cuidar_da_ia():
+    """Uma volta da vigia: deixa a IA carregada e aquecida durante o uso do PC e a tira da placa durante um jogo."""
+    global _quente
     import psutil
 
     if dados.ler("config").get("ia_pronta", True) is not True or escolha()[0] not in ("auto", "local") or not modelos_locais():
-        return False
+        return
     try:
         provedor, modelo = candidatos()[0]
     except SemAcesso:
-        return False
+        return
     if provedor != "local":
-        return False
+        return
+    carregada = _na_memoria(modelo)
+    _quente = _quente and carregada
     if _jogando():
         if carregada and time.time() - _ultimo_uso > 180:
             _carregar(modelo, 0)
-            return False
-        return carregada
+        return
     pouca_memoria = ia_local.sem_placa and psutil.virtual_memory().total < 15 * 1024**3
     if _parado_ha() > 1800 or not _na_tomada() or pouca_memoria:
-        return carregada  # vence sozinha em 10 minutos
+        return  # vence sozinha em 10 minutos
     _carregar(modelo, "10m")
-    return True
+    if not _quente:
+        _esquentar(modelo)
+        _quente = True
 
 
 def vigiar_ia():
-    carregada = False
-    time.sleep(6)
+    time.sleep(4)
     while True:
         try:
-            carregada = cuidar_da_ia(carregada)
+            cuidar_da_ia()
         except Exception as e:
             logging.warning("ia pronta: %s", e)
-            carregada = False
         time.sleep(45)
 
 
@@ -672,10 +694,8 @@ def esquecer_anexos(conversa_id):
     _anexos_por_conversa.pop(conversa_id, None)
 
 
-def responder(texto, conversa_id=None, anexos=()):
-    """Devolve (resposta, anexos usados)."""
-    pesquisa = dados.ler("config").get("pesquisa_web", True)
-
+def _contexto():
+    """As instruções e as ferramentas de agora."""
     instrucoes = INSTRUCOES
     memorias = dados.ler("memorias")
     if memorias:
@@ -685,6 +705,13 @@ def responder(texto, conversa_id=None, anexos=()):
     ferramentas = FERRAMENTAS + ferramentas_ligadas() + (computador.FERRAMENTAS if total else [])
     if total:
         instrucoes += computador.instrucoes()
+    return instrucoes, ferramentas
+
+
+def responder(texto, conversa_id=None, anexos=()):
+    """Devolve (resposta, anexos usados)."""
+    pesquisa, total = dados.ler("config").get("pesquisa_web", True), computador.ligado()
+    instrucoes, ferramentas = _contexto()
 
     conversa = dados.obter_conversa(conversa_id)
     historico = [
@@ -851,6 +878,18 @@ SO_AGIR = ("Você é o Braz, assistente do computador, e fala português. Quando
 NAO_FEZ = 'Entendi o pedido, mas não consegui fazer. Tente mais direto, como "anota tarefa pagar a luz" ou "abre o YouTube".'
 
 
+SEM_WEB = "\n\nVocê não tem busca na web. Se a resposta depender de fatos recentes, diga isso."
+
+
+def _para_a_ia_do_pc(ferramentas):
+    # só no processador, cada palavra lida custa tempo
+    return [f for f in ferramentas if (f.name in _LEVES if ia_local.sem_placa else f.name != "ver_tela")]
+
+
+def _formato_compativel(ferramentas):
+    return [{"type": "function", "function": {"name": f.name, "description": f.description, "parameters": f.input_schema}} for f in ferramentas]
+
+
 def _escrever_ao_vivo(cliente, opcoes):
     """Recebe a resposta aos poucos e vai publicando o texto, para a voz começar na primeira frase."""
     texto, chamadas, fim = "", {}, None
@@ -880,15 +919,13 @@ def _perguntar_compativel(cliente, provedor, modelo, instrucoes, historico, perg
         if any(a["tipo"].startswith("image/") for a in anexos):
             raise ValueError("O Groq não vê imagens. Conecte também o Gemini, que é grátis.")
     if provedor == "local":
-        disponiveis, historico = [f for f in disponiveis if f.name != "ver_tela"], historico[-10:]
-        if ia_local.sem_placa:  # só no processador, cada palavra lida custa tempo
-            disponiveis, historico = [f for f in disponiveis if f.name in _LEVES], historico[-4:]
+        disponiveis, historico = _para_a_ia_do_pc(disponiveis), historico[-4 if ia_local.sem_placa else -10:]
         if any(a["tipo"].startswith("image/") for a in anexos):
             raise ValueError("A IA do PC não vê imagens. Para isso, conecte o Gemini, que é grátis.")
     conteudo = [_bloco_anexo_compativel(a) for a in anexos] + [{"type": "text", "text": pergunta}]
-    mensagens = [{"role": "system", "content": instrucoes + "\n\nVocê não tem busca na web. Se a resposta depender de fatos recentes, diga isso."},
+    mensagens = [{"role": "system", "content": instrucoes + SEM_WEB},
                  *historico, {"role": "user", "content": conteudo if anexos else pergunta}]
-    opcoes = {"tools": [{"type": "function", "function": {"name": f.name, "description": f.description, "parameters": f.input_schema}} for f in disponiveis]} if disponiveis else {}
+    opcoes = {"tools": _formato_compativel(disponiveis)} if disponiveis else {}
     opcoes["reasoning_effort"] = "none" if provedor == "local" else "low"  # no PC, pensar antes de falar demora demais
     global _ultimo_uso
     if provedor == "local":
