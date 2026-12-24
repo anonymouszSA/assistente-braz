@@ -748,6 +748,12 @@ def _bloco_anexo_compativel(anexo):
     raise ValueError("Esta IA lê imagens e textos. Para PDF, use o Claude ou o ChatGPT.")
 
 
+# Modelos pequenos às vezes dizem que fizeram sem fazer: nestes pedidos, o Braz confere.
+_ACAO = re.compile(r"\b(anot[ae]|adicion[ae]|coloc[ae]|coloque|bot[ae]|põe|cri[ae]|me lembr[ae]|lembre-me|guard[ae]|memoriz[ae]|abr[ae]|abre|toc[ae]|toque|aument[ae]|diminu[ia]|abaix[ae])\b", re.I)
+_DISSE_QUE_FEZ = re.compile(r"\b(anotei|anotad[ao]|adicion(ei|ad[ao])|criei|criad[ao]|coloquei|colocad[ao]|guard(ei|ad[ao])|salv(ei|[ao])|abri|abert[ao]|ajust(ei|ad[ao])|com sucesso|nada foi feito)\b", re.I)
+NAO_FEZ = 'Entendi o pedido, mas não consegui fazer. Tente mais direto, como "anota tarefa pagar a luz" ou "abre o YouTube".'
+
+
 def _perguntar_compativel(cliente, provedor, modelo, instrucoes, historico, pergunta, anexos, disponiveis, passos, feitas):
     """Gemini, Groq e Ollama falam o formato antigo da OpenAI (chat completions)."""
     if provedor == "groq":
@@ -765,12 +771,26 @@ def _perguntar_compativel(cliente, provedor, modelo, instrucoes, historico, perg
                  *historico, {"role": "user", "content": conteudo if anexos else pergunta}]
     opcoes = {"tools": [{"type": "function", "function": {"name": f.name, "description": f.description, "parameters": f.input_schema}} for f in disponiveis]} if disponiveis else {}
     opcoes["reasoning_effort"] = "none" if provedor == "local" else "low"  # no PC, pensar antes de falar demora demais
+    cobrar = provedor == "local" and disponiveis and _ACAO.search(pergunta)
+    cobrado = False
     for _ in range(passos):
         r = cliente.chat.completions.create(model=modelo, messages=mensagens, max_completion_tokens=1500 if provedor in ("groq", "local") else 8000, **opcoes)
         escolhida = r.choices[0]
         m, resposta = escolhida.message, (escolhida.message.content or "").strip()
         if escolhida.finish_reason == "content_filter":
             return RECUSA
+        if not m.tool_calls and cobrar and resposta:
+            cobrar = False
+            # medido com o Qwen3 4B: com todas as ferramentas ele age em 1 de 6 pedidos; só com as do dia a dia e sem histórico, em 6 de 6
+            mensagens = [mensagens[0], {"role": "user", "content": pergunta}]
+            opcoes["tools"] = [f for f in opcoes["tools"] if f["function"]["name"] in _LEVES]
+            cobrado = True
+            continue
+        cobrar = False
+        if not m.tool_calls and cobrado and _DISSE_QUE_FEZ.search(resposta):
+            return NAO_FEZ
+        if m.tool_calls:
+            cobrado = False
         if not m.tool_calls:
             return resposta + CORTADA if escolhida.finish_reason == "length" and resposta else resposta or INCOMPLETA
         mensagens.append(m.model_dump(exclude_none=True))  # mantém campos extras, como a assinatura de raciocínio do Gemini

@@ -415,6 +415,21 @@ class Gratis(unittest.TestCase):
             self.assertTrue(cerebro.tem_acesso())
             self.assertEqual(cerebro.candidatos(), [("local", "braz:latest")])
 
+    def test_ia_do_pc_que_so_diz_que_fez(self):
+        with mock.patch.object(cerebro, "modelos_locais", return_value={"local:braz": "braz"}):
+            for p in ("gemini", "groq"):
+                dados.salvar_config({"chave": "", "provedor": p})
+            antes = len(dados.ler("tarefas"))
+            ApiFalsa.respostas[:] = [self.fala("Anotei!"), self.fala(None, ("criar_tarefa", {"texto": "pagar a luz"})), self.fala("Agora sim.")]
+            self.assertEqual(cerebro.responder("anota pagar a luz")[0], "Agora sim.")
+            self.assertEqual(len(dados.ler("tarefas")), antes + 1)
+            ApiFalsa.respostas[:] = [self.fala("Anotei!"), self.fala("A tarefa foi anotada com sucesso.")]
+            self.assertEqual(cerebro.responder("anota pagar a luz")[0], cerebro.NAO_FEZ)
+            ApiFalsa.respostas[:] = [self.fala("Misture tudo."), self.fala("Misture tudo e asse.")]
+            self.assertEqual(cerebro.responder("como se cria um bolo")[0], "Misture tudo e asse.")
+            ApiFalsa.respostas[:] = [self.fala("Oi!")]
+            self.assertEqual(cerebro.responder("como você está hoje")[0], "Oi!")
+
     def test_aquecer(self):
         with mock.patch("urllib.request.urlopen") as u, mock.patch("subprocess.Popen") as p:
             with mock.patch.object(cerebro, "modelos_locais", return_value={"local:braz": "braz"}):
@@ -838,6 +853,11 @@ class Novidades(unittest.TestCase):
         self.assertIn("pagar a luz", self.diz("adiciona tarefa pagar a luz"))
         self.diz("Braz, cria uma tarefa: ligar para o dentista")
         self.assertIn("2 tarefas", self.diz("minhas tarefas"))
+        for frase, item in (("anota nas minhas tarefas que preciso ligar para o dentista amanhã", "ligar para o dentista amanhã"),
+                            ("Anota aí que preciso levar o carro na oficina, põe nas minhas tarefas", "levar o carro na oficina"),
+                            ("coloca na lista de tarefas: comprar ração", "comprar ração"), ("adiciona comprar leite nas minhas tarefas", "comprar leite")):
+            self.assertEqual(self.diz(frase), f"Tarefa anotada: {item}.")
+            dados.remover("tarefas", next(t["id"] for t in dados.ler("tarefas") if t["texto"] == item))
         self.assertIn("pagar a luz", self.diz("concluir tarefa pagar a luz"))
         self.assertEqual([t["texto"] for t in comandos.pendentes()], ["ligar para o dentista"])
         self.assertEqual(dados.ler("progresso")["pontos"], 10)

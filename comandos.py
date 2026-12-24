@@ -212,6 +212,12 @@ def _organizar(texto, n, casa, agora, em_rotina):
         dados.adicionar("tarefas", {"texto": item, "feita": ""})
         servicos.mostrar("tarefas")
         return f"Tarefa anotada: {item}."
+    if m := casa(r"(?:adicion[ae]r?|coloc[ae]r?|coloque|bot[ae]r?|anot[ae]r?|poe)(?: ai| aqui)? n[ao]s? (?:minhas? )?(?:lista de tarefas|tarefas)[:,]?(?: que)?(?: eu)?(?: (?:preciso|tenho que|tenho de|devo))? (.+)"
+                 r"|anot[ae]r?(?: ai| aqui)?[:,]?(?: que)?(?: eu)?(?: (?:preciso|tenho que|tenho de|devo))? (.+?)[,.]? (?:e )?(?:poe|coloc[ae]|coloque|bot[ae]|adicion[ae])(?: isso)? n[ao]s? (?:minhas? )?(?:lista de tarefas|tarefas)"):
+        item = parte(m, 1 if m[1] else 2)
+        dados.adicionar("tarefas", {"texto": item, "feita": ""})
+        servicos.mostrar("tarefas")
+        return f"Tarefa anotada: {item}."
     if m := casa(r"anot[ae]r? (?:ai|aqui)[:,]? (.+)|(?:adicion[ae]r?|coloc[ae]r?|coloque|bot[ae]r?|anot[ae]r?|poe) (.+?) n[ao]s? (?:minhas? )?(?:lista de tarefas|tarefas|lista)"):
         item = parte(m, 1 if m[1] else 2)
         dados.adicionar("tarefas", {"texto": item, "feita": ""})
