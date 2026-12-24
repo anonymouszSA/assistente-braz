@@ -1,0 +1,53 @@
+# Assistente Braz
+
+Um robozinho que mora no alto da tela do Windows, conversa em português e faz coisas no computador. A inteligência roda no seu próprio PC: sem conta, sem chave e sem limite de uso.
+
+![Página Meu Braz](imagens/meu-braz.png)
+
+## Baixar
+
+Vá em [Releases](../../releases/latest) e baixe **todos** os arquivos de uma das versões para a mesma pasta.
+
+| | Leve | Completa |
+|---|---|---|
+| Para quem | PC simples | Placa de vídeo de 8 GB |
+| Arquivos | `Instalar-BrazLeve.exe` e `BrazLeve.parte1` e `2` | `Instalar-BrazCompleto.exe` e `BrazCompleto.parte1`, `2` e `3` |
+| Download | 2,6 GB | 5,4 GB |
+| Espaço no disco | 4 GB | 7 GB |
+| IA incluída | Qwen3 4B | Qwen3 8B |
+
+Depois abra o arquivo que começa com `Instalar`. O Windows pode avisar que não conhece o programa, porque ele não tem assinatura digital. O código está todo aqui para quem quiser conferir. Para continuar: **Mais informações** e **Executar assim mesmo**.
+
+Precisa de Windows 10 ou 11 de 64 bits com o Microsoft Edge. Na primeira pergunta, a IA pode levar até um minuto para acordar.
+
+## O que ele faz
+
+- Conversa por texto ou por voz: Ctrl+Alt+B ou "E aí, Braz" (ligue em Configurações > Voz)
+- Música, volume, clima, notícias, cotações, contas e tradução
+- Tarefas, lembretes, hábitos, timers, rotinas e memória
+- Grava a tela, cria imagens, guarda arquivos na gaveta e verifica a saúde do PC
+- Conexões opcionais: WhatsApp (só leitura, pelas notificações), Telegram, e-mail, Home Assistant, Notion, GitHub e Zapier
+- Robozinho com cores, olhos, acessórios e muitas caras
+
+![Expressões do robozinho](imagens/expressoes.png)
+![Funções](imagens/funcoes.png)
+![Conexões](imagens/conexoes.png)
+
+## Privacidade
+
+- O que você conversa com a IA do PC é processado no seu computador, e os dados ficam em `%USERPROFILE%\.assistente-braz`.
+- A voz usa o reconhecimento da Microsoft, pelo Edge. Com o chamado "E aí, Braz" ligado, o som do microfone vai para lá continuamente. Vem desligado.
+- Clima, notícias, cotações, tradução, imagens e música consultam serviços da internet. A lista está em [LEIA-ME.md](LEIA-ME.md).
+- O **Acesso completo** ao computador vem desligado. Ligado, ações arriscadas pedem o seu clique.
+
+## Limites
+
+A IA é básica: erra, não sabe de notícias recentes e não vê imagens. Não use para decisões importantes. Se quiser respostas melhores, dá para colocar uma chave do Gemini, Groq, Claude ou ChatGPT em Configurações.
+
+## Rodar pelo código
+
+Com Python 3.13 instalado, abra `Abrir Assistente Braz.bat`. Para a IA local, instale o [Ollama](https://ollama.com) e um modelo. Testes: `python testes.py`. O instalador é feito pelos arquivos da pasta `instalador`.
+
+## Componentes de terceiros
+
+Python (PSF), Ollama e llama.cpp (MIT), Qwen3 da Alibaba Cloud (Apache 2.0) e as bibliotecas de `requirements.txt`. As licenças vão junto no instalador, na pasta `licencas`. O mapa do Brasil usa a malha do IBGE.

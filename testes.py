@@ -1,0 +1,989 @@
+"""Testes: python testes.py. Usa pasta temporária, ações simuladas e uma API falsa."""
+import json
+import math
+import os
+import tempfile
+import threading
+import time
+import unittest
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from unittest import mock
+
+os.environ["BRAZ_DADOS"] = tempfile.mkdtemp()
+import acoes
+import cerebro
+import comandos
+import computador
+import conexoes
+import dados
+import extras
+import ia_local
+import janela
+import saude
+import servicos
+
+AGORA = datetime(2026, 12, 22, 15, 0)  # terça-feira
+
+
+# Nenhum teste abre programas ou sites de verdade.
+mock.patch("webbrowser.open", side_effect=AssertionError("o teste tentou abrir o navegador")).start()
+mock.patch("os.startfile", side_effect=AssertionError("o teste tentou abrir um programa")).start()
+
+
+class Quando(unittest.TestCase):
+    def confere(self, frase, data, texto, diario=False):
+        dados._gravar("lembretes", [])
+        self.assertIsNotNone(comandos.executar(frase, AGORA), frase)
+        item = dados.ler("lembretes")[0]
+        self.assertEqual((item["quando"][:16], item["texto"], item["diario"]), (data, texto, diario), frase)
+
+    def test_frases(self):
+        for caso in [
+            ("Me lembre de beber água em 30 minutos", "2026-12-22T15:30", "beber água"),
+            ("Braz, me lembra de ligar para a mãe amanhã às 7", "2026-12-23T07:00", "ligar para a mãe"),
+            ("me avise daqui a uma hora e meia que o bolo está pronto", "2026-12-22T16:30", "o bolo está pronto"),
+            ("crie um lembrete para pagar o boleto na sexta-feira às 10h30", "2026-12-25T10:30", "pagar o boleto"),
+            ("me lembre de tomar remédio todos os dias às 8 da noite", "2026-12-22T20:00", "tomar remédio", True),
+            ("me lembre da reunião depois de amanhã às 9 e meia", "2026-12-24T09:30", "reunião"),
+            ("me lembre de comprar 2 pizzas hoje às 19h", "2026-12-22T19:00", "comprar 2 pizzas"),
+            ("me lembre do almoço ao meio-dia", "2026-12-23T12:00", "almoço"),
+            ("me lembre do aluguel dia 5 às 8:15", "2027-01-05T08:15", "aluguel"),
+            ("coloque um lembrete de esticar em dez minutos", "2026-12-22T15:10", "esticar"),
+            ("me lembre de alongar em meia hora", "2026-12-22T15:30", "alongar"),
+        ]:
+            with self.subTest(caso[0]):
+                self.confere(*caso)
+
+    def test_ambiguo_nao_cria(self):
+        dados._gravar("lembretes", [])
+        for frase in ["me lembre de estudar", "me lembre do remédio às 8 da manhã e às 8 da noite",
+                      "me lembre de sair hoje às 9"]:
+            self.assertIsNone(comandos.executar(frase, AGORA), frase)
+        self.assertEqual(dados.ler("lembretes"), [])
+
+    def test_vencimento(self):
+        dados._gravar("lembretes", [])
+        dados.criar_lembrete("a", datetime(2026, 12, 20, 8), True)
+        dados.criar_lembrete("b", datetime(2026, 12, 22, 14))
+        dados.criar_lembrete("c", datetime(2026, 12, 22, 16))
+        self.assertEqual([i["texto"] for i in dados.colher_vencidos(AGORA)], ["a", "b"])
+        self.assertEqual({i["texto"]: i["quando"][:16] for i in dados.ler("lembretes")},
+                         {"a": "2026-12-23T08:00", "c": "2026-12-22T16:00"})
+
+
+class Comandos(unittest.TestCase):
+    def test_encaminhamento(self):
+        casos = [
+            ("Coloque o volume em 40%", "volume", ("definir", 40)),
+            ("busque pizza no google", "pesquisar", ("pizza", "google")),
+            ("busque Djavan no YouTube", "pesquisar", ("Djavan", "youtube")),
+            ("volume 25", "volume", ("definir", 25)),
+            ("aumenta o som", "volume", ("aumentar",)),
+            ("abaixe o volume", "volume", ("baixar",)),
+            ("mudo", "volume", ("mudo",)),
+            ("brilho em 70 por cento", "brilho", (70,)),
+            ("pausa a música", "midia", ("pausar", "parar")),
+            ("próxima música", "midia", ("proxima",)),
+            ("música anterior", "midia", ("anterior",)),
+            ("tira um print", "print_da_tela", ()),
+            ("Tire um print da tela.", "print_da_tela", ()),
+            ("bloqueia o computador", "bloquear", ()),
+            ("pesquise receita de pão no Google", "pesquisar", ("receita de pão", "google")),
+            ("procura Djavan no YouTube", "pesquisar", ("Djavan", "youtube")),
+            ("ei Brás, abre o Excel", "abrir", ("o Excel",)),
+            ("abra globo.com", "abrir_site", ("globo.com",)),
+        ]
+        for frase, funcao, args in casos:
+            with self.subTest(frase), mock.patch.object(acoes, funcao, return_value="ok") as f:
+                self.assertEqual(comandos.executar(frase, AGORA), "ok")
+                f.assert_called_once_with(*args)
+
+    def test_conversa_vai_para_ia(self):
+        for frase in ["quem descobriu o Brasil", "me explica o que é CDI", "qual o volume de um cubo de 3 metros"]:
+            self.assertIsNone(comandos.executar(frase, AGORA), frase)
+
+    def test_site_perigoso(self):
+        for url in ["file:///c:/windows", "javascript:alert(1)"]:
+            with self.assertRaises(ValueError):
+                acoes.abrir_site(url)
+
+    def test_apps(self):
+        apps = [("Excel", "x"), ("Microsoft Edge", "e"), ("Visual Studio Code", "v"), ("Google Chrome", "c")]
+        with mock.patch.object(acoes, "listar_apps", return_value=apps):
+            for nome, id_ in [("excel", "x"), ("edge", "e"), ("chrome", "c"), ("visual studio code", "v")]:
+                self.assertEqual(acoes.achar_app(nome)[1], id_)
+            self.assertIsNone(acoes.achar_app("photoshop"))
+
+
+class Chave(unittest.TestCase):
+    def test_cifrada(self):
+        dados.salvar_config({"chave": " segredo-de-teste "})
+        self.assertNotIn("segredo", (dados.PASTA / "config.json").read_text())
+        self.assertEqual(dados.chave_api(), "segredo-de-teste")
+        dados.salvar_config({"chave": ""})
+        self.assertIsNone(dados.chave_api())
+
+
+class ApiFalsa(BaseHTTPRequestHandler):
+    pedidos, respostas = [], []
+
+    def log_message(self, *_):
+        pass
+
+    def do_POST(self):
+        self.pedidos.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+        conteudo, motivo = self.respostas.pop(0)
+        if self.path.endswith(("/responses", "/chat/completions")):
+            return self.responde(motivo, conteudo)
+        self.responde(200, {"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-6",
+                            "content": conteudo, "stop_reason": motivo, "stop_sequence": None,
+                            "usage": {"input_tokens": 1, "output_tokens": 1}})
+
+    def responde(self, codigo, corpo):
+        corpo = json.dumps(corpo).encode()
+        self.send_response(codigo)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        self.wfile.write(corpo)
+
+
+class Cerebro(unittest.TestCase):
+    def setUp(self):
+        self.s = HTTPServer(("127.0.0.1", 0), ApiFalsa)
+        threading.Thread(target=self.s.serve_forever, daemon=True).start()
+        ambiente = {n: f"http://127.0.0.1:{self.s.server_port}" for n in ("ANTHROPIC_BASE_URL", "OPENAI_BASE_URL")}
+        self.p = mock.patch.dict(os.environ, ambiente)
+        self.p.start()
+        dados.salvar_config({"chave": "chave-falsa", "modelo": "claude-opus-5-6"})
+        ApiFalsa.pedidos.clear()
+
+    def tearDown(self):
+        dados.salvar_config({"chave": ""})
+        self.p.stop()
+        self.s.shutdown()
+        self.s.server_close()
+
+    def test_ferramenta_e_historico(self):
+        ApiFalsa.respostas[:] = [
+            ([{"type": "tool_use", "id": "t1", "name": "ajustar_volume", "input": {"acao": "definir", "valor": 30}}], "tool_use"),
+            ([{"type": "text", "text": "Volume em 30."}], "end_turn"),
+        ]
+        id_ = dados.registrar_troca(None, "oi", "olá")
+        with mock.patch.object(acoes, "volume", return_value="Volume em 30%.") as v:
+            resposta, _ = cerebro.responder("deixa o som bem baixinho", id_)
+        v.assert_called_once_with("definir", 30)
+        self.assertEqual(resposta, "Volume em 30.")
+        primeiro, segundo = ApiFalsa.pedidos
+        self.assertEqual([m["role"] for m in primeiro["messages"]], ["user", "assistant", "user"])
+        self.assertEqual(primeiro["fallbacks"], "default")
+        self.assertIn("Volume em 30%", json.dumps(segundo["messages"][-1], ensure_ascii=False))
+
+    def test_tela_vai_como_imagem(self):
+        ApiFalsa.respostas[:] = [
+            ([{"type": "tool_use", "id": "t1", "name": "ver_tela", "input": {}}], "tool_use"),
+            ([{"type": "text", "text": "É um erro de rede."}], "end_turn"),
+        ]
+        with mock.patch.object(acoes, "tela_em_jpeg", return_value=b"jpg"):
+            cerebro.responder("que erro é esse?")
+        self.assertEqual(ApiFalsa.pedidos[1]["messages"][-1]["content"][0]["content"][0]["type"], "image")
+
+    def test_recusa(self):
+        ApiFalsa.respostas[:] = [([], "refusal")]
+        self.assertEqual(cerebro.responder("x")[0], "Não posso ajudar com esse pedido.")
+
+
+def resposta_openai(*itens, status="completed", motivo=None):
+    return {"id": "r", "object": "response", "created_at": 1, "model": "gpt-6.2-sol", "status": status,
+            "incomplete_details": motivo and {"reason": motivo}, "output": list(itens), "tools": [],
+            "tool_choice": "auto", "parallel_tool_calls": True}, 200
+
+
+def texto_openai(t):
+    return {"type": "message", "id": "m", "role": "assistant", "status": "completed",
+            "content": [{"type": "output_text", "text": t, "annotations": []}]}
+
+
+def chamada_openai(nome, args):
+    return {"type": "function_call", "id": "fc", "call_id": "c1", "name": nome, "arguments": json.dumps(args)}
+
+
+class ChatGPT(Cerebro):
+    test_recusa = None
+
+    def setUp(self):
+        super().setUp()
+        dados.salvar_config({"chave": "chave-openai", "provedor": "openai", "modelo": "gpt-6.2-sol"})
+
+    def tearDown(self):
+        dados.salvar_config({"chave": "", "provedor": "openai", "modelo": "claude-opus-5-6"})
+        super().tearDown()
+
+    def test_ferramenta_e_historico(self):
+        raciocinio = {"type": "reasoning", "id": "rs", "summary": [], "encrypted_content": "abc"}
+        ApiFalsa.respostas[:] = [resposta_openai(raciocinio, chamada_openai("ajustar_volume", {"acao": "definir", "valor": 30})),
+                                 resposta_openai(texto_openai("Pronto. ([site](https://x.com/a))"))]
+        id_ = dados.registrar_troca(None, "oi", "olá")
+        with mock.patch.object(acoes, "volume", return_value="Volume em 30%.") as v:
+            self.assertEqual(cerebro.responder("deixa baixinho", id_)[0], "Pronto.")
+        v.assert_called_once_with("definir", 30)
+        primeiro, segundo = ApiFalsa.pedidos
+        self.assertEqual([m["role"] for m in primeiro["input"]], ["user", "assistant", "user"])
+        self.assertFalse(primeiro["store"])
+        self.assertEqual([i["type"] for i in segundo["input"][3:]], ["reasoning", "function_call", "function_call_output"])
+        self.assertEqual(segundo["input"][-1]["output"], "Volume em 30%.")
+
+    def test_tela_vai_como_imagem(self):
+        ApiFalsa.respostas[:] = [resposta_openai(chamada_openai("ver_tela", {})), resposta_openai(texto_openai("ok"))]
+        with mock.patch.object(acoes, "tela_em_jpeg", return_value=b"jpg"):
+            cerebro.responder("que erro é esse?")
+        self.assertEqual(ApiFalsa.pedidos[1]["input"][-1]["output"][0]["type"], "input_image")
+
+    def test_argumento_invalido_nao_executa(self):
+        ApiFalsa.respostas[:] = [resposta_openai(chamada_openai("ajustar_volume", {"valor": 3})), resposta_openai(texto_openai("ok"))]
+        with mock.patch.object(acoes, "volume") as v:
+            cerebro.responder("x")
+        v.assert_not_called()
+        self.assertTrue(ApiFalsa.pedidos[1]["input"][-1]["output"].startswith("Erro"))
+
+    def test_pdf_e_troca_de_ia(self):
+        pdf = {"nome": "a.pdf", "tipo": "application/pdf", "dados": "QQ=="}
+        ApiFalsa.respostas[:] = [resposta_openai(texto_openai("ok"))]
+        _, usados = cerebro.responder("resuma", None, [pdf])
+        self.assertEqual(ApiFalsa.pedidos[0]["input"][0]["content"][0]["type"], "input_file")
+        cerebro.lembrar_anexos("c", usados)
+        dados.salvar_config({"modelo": "claude-opus-5-6"})
+        ApiFalsa.respostas[:] = [([{"type": "text", "text": "ok"}], "end_turn")]
+        cerebro.responder("e o total?", "c")
+        self.assertEqual(ApiFalsa.pedidos[1]["messages"][0]["content"][0]["type"], "document")
+
+    def test_erros(self):
+        for codigo, interno, esperado in [(401, "invalid_api_key", "não foi aceita"), (429, "insufficient_quota", "sem créditos")]:
+            ApiFalsa.respostas[:] = [({"error": {"message": "x", "code": interno, "type": "x"}}, codigo)] * 5
+            with self.assertRaises(Exception) as c:
+                cerebro.responder("x")
+            self.assertIn(esperado, cerebro.explicar_erro(c.exception))
+
+
+class AcessoCompleto(unittest.TestCase):
+    def setUp(self):
+        self.casa = Path(tempfile.mkdtemp()).resolve()
+        self.p = [mock.patch.object(Path, "home", return_value=self.casa), mock.patch.object(computador, "ESPERA", .2)]
+        [p.start() for p in self.p]
+        dados.salvar_config({"acesso_total": True})
+
+    def tearDown(self):
+        dados.salvar_config({"acesso_total": False})
+        [p.stop() for p in self.p]
+
+    def responder_pedido(self, permitir):
+        """Simula o clique da pessoa."""
+        def clicar():
+            for _ in range(100):
+                for p in computador.andamento()["pendentes"]:
+                    return computador.decidir(p["id"], permitir)
+                time.sleep(.01)
+        computador.ESPERA = 5
+        threading.Thread(target=clicar, daemon=True).start()
+
+    def test_desligado_bloqueia_tudo(self):
+        dados.salvar_config({"acesso_total": False})
+        for f, args in [(computador.listar_pasta, {"caminho": "."}), (computador.ler_arquivo, {"caminho": "a"}),
+                        (computador.escrever_arquivo, {"caminho": "a.txt", "conteudo": "x"}), (computador.criar_pasta, {"caminho": "a"}),
+                        (computador.mover_ou_renomear, {"origem": "a", "destino": "b"}), (computador.apagar, {"caminho": "a"}),
+                        (computador.abrir_arquivo, {"caminho": "a"}), (computador.executar_comando, {"comando": "Get-Date", "objetivo": "x"})]:
+            with self.assertRaisesRegex(PermissionError, "desligado"):
+                f.call(args)
+        self.assertEqual(list(self.casa.iterdir()), [])
+
+    def test_comum_roda_direto(self):
+        computador.criar_pasta.call({"caminho": "Documentos/Viagem"})
+        computador.escrever_arquivo.call({"caminho": "Documentos/Viagem/lista.txt", "conteudo": "protetor é bom"})
+        computador.mover_ou_renomear.call({"origem": "Documentos/Viagem/lista.txt", "destino": "Documentos/compras.txt"})
+        self.assertEqual(computador.ler_arquivo.call({"caminho": "Documentos/compras.txt"}), "protetor é bom")
+        self.assertIn("compras.txt", computador.listar_pasta.call({"caminho": "Documentos", "padrao": "*.txt"}))
+
+    def test_sem_clique_nada_muda(self):
+        a = self.casa / "a.txt"
+        a.write_text("original")
+        for f, args in [(computador.escrever_arquivo, {"caminho": "a.txt", "conteudo": "novo"}),
+                        (computador.escrever_arquivo, {"caminho": "x.bat", "conteudo": "novo"}),
+                        (computador.escrever_arquivo, {"caminho": "AppData/x.txt", "conteudo": "novo"}),
+                        (computador.escrever_arquivo, {"caminho": "a/../../fora.txt", "conteudo": "novo"}),
+                        (computador.mover_ou_renomear, {"origem": "a.txt", "destino": "a.exe"}),
+                        (computador.apagar, {"caminho": "a.txt"}),
+                        (computador.executar_comando, {"comando": "Set-Content b.txt oi", "objetivo": "x"})]:
+            with self.subTest(args), self.assertRaisesRegex(PermissionError, "não autorizou"):
+                f.call(args)
+        self.assertEqual([p.name for p in self.casa.iterdir()], ["a.txt"])
+        self.assertEqual(a.read_text(), "original")
+
+    def test_clique(self):
+        (self.casa / "a.txt").write_text("original")
+        self.responder_pedido(False)
+        with self.assertRaises(PermissionError):
+            computador.escrever_arquivo.call({"caminho": "a.txt", "conteudo": "novo"})
+        self.responder_pedido(True)
+        computador.escrever_arquivo.call({"caminho": "a.txt", "conteudo": "novo"})
+        self.assertEqual((self.casa / "a.txt").read_text(), "novo")
+        self.responder_pedido(True)
+        self.assertEqual(computador.executar_comando.call({"comando": "Write-Output ('olá ' + (1+1))", "objetivo": "x"}), "olá 2")
+
+    def test_protegidos(self):
+        for c in [str(dados.PASTA), str(dados.PASTA / "config.json")]:
+            with self.assertRaises(PermissionError):
+                computador.ler_arquivo.call({"caminho": c})
+        for c in ["\\\\servidor\\x", "//servidor/x"]:
+            with self.assertRaises(ValueError):
+                computador.listar_pasta.call({"caminho": c})
+        with self.assertRaisesRegex(PermissionError, "Não apago"):
+            computador.apagar.call({"caminho": str(self.casa)})
+
+    def test_consultas(self):
+        for c in ["Get-Volume", "Get-Process | Sort-Object CPU -Descending | Select-Object -First 5"]:
+            self.assertTrue(computador.so_consulta(c), c)
+        for c in ["Get-Date; Remove-Item x", "Get-Process | Stop-Process", "Get-Date $(rm x)", "Get-ChildItem \\\\s\\x", "rm x",
+                  "Get-Process -ComputerName s", "Get-Date | ForEach-Object { rm x }", "Get-Date > x", "Get-Date\nrm x", "", "Get-Date |"]:
+            self.assertFalse(computador.so_consulta(c), c)
+
+    def test_link_depois_de_ler(self):
+        with mock.patch.object(computador, "leu_dados", True), mock.patch.object(acoes, "abrir_site") as f:
+            with self.assertRaises(PermissionError):
+                cerebro.abrir_endereco.call({"url": "https://x.com/?d=segredo"})
+            f.assert_not_called()
+
+
+class Gratis(unittest.TestCase):
+    """Gemini, Groq e Ollama, pelo formato compatível."""
+
+    def setUp(self):
+        self.servidor = HTTPServer(("127.0.0.1", 0), ApiFalsa)
+        threading.Thread(target=self.servidor.serve_forever, daemon=True).start()
+        ApiFalsa.pedidos.clear()
+        base = f"http://127.0.0.1:{self.servidor.server_port}/"
+        self.trocas = [mock.patch.dict(cerebro.PROVEDORES[p], endereco=base) for p in ("gemini", "groq", "local")]
+        self.trocas.append(mock.patch.object(cerebro, "modelos_locais", return_value={}))  # não depende do Ollama deste PC
+        for t in self.trocas:
+            t.start()
+        dados.salvar_config({"modelo": "auto", "chave": "AIza-x", "provedor": "gemini"})
+        dados.salvar_config({"chave": "gsk_x", "provedor": "groq"})
+
+    def tearDown(self):
+        for t in self.trocas:
+            t.stop()
+        self.servidor.shutdown()
+        self.servidor.server_close()
+        for p in ("gemini", "groq"):
+            dados.salvar_config({"chave": "", "provedor": p, "modelo": "claude-opus-5-6"})
+
+    @staticmethod
+    def fala(texto=None, *chamadas, fim=None):
+        m = {"role": "assistant", "content": texto}
+        if chamadas:
+            m["tool_calls"] = [{"id": f"c{i}", "type": "function", "function": {"name": n, "arguments": json.dumps(a)}, "extra_content": {"google": {"thought_signature": "abc"}}}
+                               for i, (n, a) in enumerate(chamadas)]
+        return {"id": "x", "object": "chat.completion", "created": 1, "model": "m", "choices": [{"index": 0, "message": m, "finish_reason": fim or ("tool_calls" if chamadas else "stop")}]}, 200
+
+    LIMITE = ({"error": {"message": "limite", "code": "rate_limit_exceeded"}}, 429)
+
+    def test_ferramenta(self):
+        ApiFalsa.respostas[:] = [self.fala(None, ("ajustar_volume", {"acao": "definir", "valor": 30})), self.fala("Pronto.")]
+        with mock.patch.object(acoes, "volume", return_value="Volume em 30%.") as v:
+            self.assertEqual(cerebro.responder("baixinho")[0], "Pronto.")
+        v.assert_called_once_with("definir", 30)
+        segundo = ApiFalsa.pedidos[1]
+        self.assertEqual(segundo["model"], "gemini-helium")
+        self.assertEqual(segundo["messages"][-1], {"role": "tool", "tool_call_id": "c0", "content": "Volume em 30%."})
+        self.assertIn("extra_content", segundo["messages"][-2]["tool_calls"][0])  # o Gemini exige de volta a assinatura
+
+    def test_troca_no_limite(self):
+        ApiFalsa.respostas[:] = [self.LIMITE, self.LIMITE, self.fala("Oi!")]
+        self.assertEqual(cerebro.responder("oi")[0], "Oi!")
+        ultimo = ApiFalsa.pedidos[-1]
+        self.assertEqual(ultimo["model"], "openai/gpt-oss-120b")
+        self.assertLessEqual(len(ultimo["tools"]), 10)
+
+    def test_ia_do_pc_cobre_o_limite(self):
+        with mock.patch.object(cerebro, "modelos_locais", return_value={"local:braz:latest": "braz:latest"}):
+            ApiFalsa.respostas[:] = [self.LIMITE] * 4 + [self.fala("Oi do PC!")]
+            self.assertEqual(cerebro.responder("oi")[0], "Oi do PC!")
+            self.assertEqual((ApiFalsa.pedidos[-1]["model"], ApiFalsa.pedidos[-1]["reasoning_effort"]), ("braz:latest", "none"))
+            for p in ("gemini", "groq"):
+                dados.salvar_config({"chave": "", "provedor": p})
+            self.assertTrue(cerebro.tem_acesso())
+            self.assertEqual(cerebro.candidatos(), [("local", "braz:latest")])
+
+    def test_aquecer(self):
+        with mock.patch("urllib.request.urlopen") as u, mock.patch("subprocess.Popen") as p:
+            with mock.patch.object(cerebro, "modelos_locais", return_value={"local:braz": "braz"}):
+                cerebro.aquecer()  # o Gemini vem antes: não ocupa a placa
+                u.assert_not_called()
+                dados.salvar_config({"modelo": "local"})
+                cerebro.aquecer()
+                self.assertTrue(u.call_args.args[0].endswith("/api/generate"))
+            dados.salvar_config({"modelo": "claude-opus-5-6"})
+            cerebro.aquecer()
+        p.assert_not_called()
+
+    def test_troca_nao_repete_acao(self):
+        ApiFalsa.respostas[:] = [self.fala(None, ("criar_tarefa", {"texto": "pagar a luz"})), self.LIMITE, self.LIMITE, self.fala("Anotei.")]
+        antes = len(dados.ler("tarefas"))
+        cerebro.responder("anota pagar a luz")
+        self.assertEqual(len(dados.ler("tarefas")), antes + 1)
+        self.assertIn("não repita: criar_tarefa", ApiFalsa.pedidos[-1]["messages"][-1]["content"])
+
+    def test_sem_chave_e_erros(self):
+        ApiFalsa.respostas[:] = [self.LIMITE] * 4
+        with self.assertRaises(Exception) as c:
+            cerebro.responder("oi")
+        self.assertIn("limite", cerebro.explicar_erro(c.exception))
+        for p in ("gemini", "groq"):
+            dados.salvar_config({"chave": "", "provedor": p})
+        self.assertFalse(cerebro.tem_acesso())
+        with self.assertRaises(cerebro.SemAcesso) as c:
+            cerebro.responder("oi")
+        self.assertIn("plano grátis", cerebro.explicar_erro(c.exception))
+
+    def test_chave_no_lugar_certo(self):
+        import braz
+
+        for chave, provedor, erro in (("gsk_a", "gemini", "do Groq"), ("sk-ant-a", "openai", "do Claude"), ("abc", "claude", "não parece"), ("AIzaB", "groq", "do Gemini")):
+            with self.assertRaisesRegex(ValueError, erro):
+                braz.configurar({"chave": chave, "provedor": provedor})
+
+
+class IaEmbutida(unittest.TestCase):
+    def test_liga_e_morre_junto(self):
+        import sys
+
+        p = ia_local.subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        ia_local._prender(p)
+        k = ia_local.ctypes.WinDLL("kernel32")
+        k.CloseHandle.argtypes = [ia_local.wintypes.HANDLE]
+        k.CloseHandle(ia_local._grupo)  # o mesmo que o Braz terminar
+        ia_local._grupo = None
+        self.assertIsNotNone(p.wait(10))
+
+    def test_espera_a_ia_acordar(self):
+        dados.salvar_config({"modelo": "auto"})
+        respostas = iter([{}, {}, {}])
+        with mock.patch.object(ia_local, "embutida", return_value=True), mock.patch.object(ia_local, "iniciar") as i, mock.patch.object(cerebro.time, "sleep"), \
+                mock.patch.object(cerebro, "modelos_locais", side_effect=lambda: next(respostas, {"local:braz": "braz"})):
+            self.assertEqual(cerebro.candidatos(), [("local", "braz")])
+            i.assert_called()
+
+    def test_sem_pasta_usa_o_ollama_do_pc(self):
+        with mock.patch.object(ia_local, "PROGRAMA", Path("Z:/nada.exe")), mock.patch("subprocess.Popen") as p:
+            ia_local.iniciar()
+            self.assertIn("11434", ia_local.endereco())
+        p.assert_not_called()
+
+
+class Extras(unittest.TestCase):
+    AGORA = datetime(2026, 12, 24, 10, 0)
+
+    def setUp(self):
+        dados._gravar("atalhos", [])
+        dados._gravar("rotinas", [])
+        dados.salvar_email("", "")
+        servicos.novo_pedido()
+
+    def diz(self, frase):
+        return comandos.executar(frase, self.AGORA)
+
+    def test_contas(self):
+        for frase, valor in (("quanto é 15% de 230", "34,5"), ("12 vezes 7 mais 3", "87"), ("quanto é 1.250,50 mais 10", "1.260,5"), ("10 dividido por 4", "2,5"),
+                             ("raiz quadrada de 81", "9"), ("2 elevado a 10", "1.024"), ("quanto é 3 x 4", "12"), ("(2+3)*4", "20")):
+            self.assertEqual(self.diz(frase), f"Dá {valor}.", frase)
+        self.assertIn("dividir por zero", self.diz("5 dividido por 0"))
+        for frase in ("quanto é a passagem", "9**9**9", "conta uma piada", "12", "__import__('os')", "9 elevado a 999"):
+            self.assertNotIn("Dá ", self.diz(frase) or "", frase)
+
+    def test_cotacoes(self):
+        def api(url, **_):
+            codigo = url[-7:-4]
+            return {codigo + "BRL": {"bid": "5.5", "pctChange": "-1.2"}}
+        with mock.patch.object(servicos, "_json", side_effect=api):
+            for frase in ("quanto está o dólar", "cotação do dólar", "qual a cotação do dólar hoje", "dólar", "quanto tá o dólar agora"):
+                self.assertIn("R$ 5,50, caindo 1,20%", self.diz(frase) or "", frase)
+            self.assertIn("550,00", self.diz("100 euros em reais"))
+            self.assertIn("Bitcoin", self.diz("cotação do bitcoin"))
+
+    def test_traducao(self):
+        with mock.patch.object(servicos, "_json", return_value={"responseStatus": 200, "responseData": {"translatedText": "Good morning"}}) as j:
+            for frase in ("traduz para inglês bom dia", "traduza bom dia para inglês", "como se diz bom dia em inglês"):
+                self.assertEqual(self.diz(frase), "Good morning", frase)
+                self.assertEqual(j.call_args.kwargs["q"], "bom dia")
+
+    def test_foco_email_e_temas(self):
+        self.assertIn("25 minutos", self.diz("modo foco"))
+        self.assertIn("50 minutos", self.diz("modo foco de 50 minutos"))
+        self.assertIn("Conecte seu e-mail", self.diz("tenho e-mail novo?"))
+        self.assertIsNone(self.diz("resume meus e-mails"))
+        with mock.patch.object(servicos, "noticias", return_value=[{}]) as n:
+            self.diz("notícias sobre tecnologia")
+        n.assert_called_once_with("tecnologia")
+
+    def test_rotina_vence_comando_pronto(self):
+        dados.adicionar("rotinas", {"nome": "Foco", "passos": ["volume em 40%"]})
+        with mock.patch.object(acoes, "volume", return_value="Volume em 40%."):
+            self.assertEqual(self.diz("foco"), "Volume em 40%.")
+
+    def test_atalhos(self):
+        extras.ensinar("painel da TV", "192.168.0.10")
+        extras.ensinar("Painel da tv", "https://exemplo.com/x")
+        self.assertEqual(len(dados.ler("atalhos")), 1)
+        with mock.patch("webbrowser.open") as abre:
+            self.assertEqual(self.diz("abre o painel da TV"), "Abrindo Painel da tv.")
+        abre.assert_called_once_with("https://exemplo.com/x")
+        for ruim in ("\\\\servidor\\x", "C:/nao/existe.exe", "javascript:alert(1)", "file:///c:/x", "calc"):
+            with self.assertRaises(ValueError, msg=ruim):
+                extras.ensinar("x", ruim)
+
+    def test_gaveta(self):
+        import io
+
+        for nome, esperado in (("../../fuga.txt", "_.._fuga.txt"), ("con.txt", "_con.txt"), ('a:b?.txt', "a_b_.txt"), ("", "arquivo")):
+            self.assertEqual(extras.nome_limpo(nome), esperado)
+        extras.guardar("nota.txt", io.BytesIO(b"oi"), 2)
+        extras.guardar("nota.txt", io.BytesIO(b"oi"), 2)
+        with self.assertRaises(ValueError):
+            extras.guardar("cortado.txt", io.BytesIO(b"oi"), 50)
+        self.assertEqual({g["nome"] for g in extras.listar_gaveta()}, {"nota.txt", "nota (2).txt"})
+        for fora in ("../config.json", "..", "", None):
+            with self.assertRaises(ValueError):
+                extras.usar_gaveta("abrir", fora)
+        extras.usar_gaveta("apagar", "nota.txt")
+        with self.assertRaises(ValueError):
+            extras.guardar_link("javascript:alert(1)")
+
+    def test_programa_baixado_nao_abre_sozinho(self):
+        p = dados.PASTA / "instala.exe"
+        p.write_bytes(b"MZ")
+        with mock.patch("subprocess.Popen") as mostra:
+            self.assertIn("é um programa", extras.abrir_seguro(p))
+        self.assertIn("/select", mostra.call_args.args[0])
+
+    def test_gravacao(self):
+        import io
+
+        self.assertEqual(extras.gravar_parte("abcdefgh12", io.BytesIO(b"abc"), 3, "mp4", False), {})
+        extras.gravar_parte("abcdefgh12", io.BytesIO(b"def"), 3, "mp4", False)
+        r = extras.gravar_parte("abcdefgh12", io.BytesIO(), 0, "mp4", True)
+        self.assertEqual((Path(r["pasta"]) / r["nome"]).read_bytes(), b"abcdef")
+        with self.assertRaises(ValueError):
+            extras.gravar_parte("../../fuga", io.BytesIO(), 0, "mp4", True)
+
+    def test_email_so_leitura(self):
+        class Caixa:
+            comandos = []
+
+            def __init__(self, *_, **__):
+                pass
+
+            def login(self, *_):
+                pass
+
+            def select(self, _, readonly):
+                self.comandos.append(readonly)
+
+            def search(self, *_):
+                return "OK", [b"1 2"]
+
+            def fetch(self, i, o_que):
+                self.comandos.append(o_que)
+                return "OK", [(b"", b"From: Ana <ana@x.com>\r\nSubject: =?utf-8?q?Reuni=C3=A3o?=\r\nContent-Type: text/html\r\n\r\n<style>x</style><p>Oi</p>")]
+
+            def logout(self):
+                pass
+
+        with mock.patch("imaplib.IMAP4_SSL", Caixa):
+            extras.conectar_email("eu@gmail.com", "abcd efgh")
+            self.assertNotIn("abcd", (dados.PASTA / "email.json").read_text())
+            r = extras.ler_emails()
+            self.assertEqual((r["total"], r["lista"][0]), (2, {"de": "Ana", "assunto": "Reunião", "texto": "Oi"}))
+            self.assertIn("2 e-mails novos", self.diz("meus e-mails"))
+        self.assertTrue(all(c is True or "PEEK" in c for c in Caixa.comandos))
+        with self.assertRaisesRegex(ValueError, "Microsoft"):
+            extras.conectar_email("eu@hotmail.com", "x")
+        dados.salvar_email("", "")
+
+    def test_robozinho_solto(self):
+        for ruim in ([[1, 2, 3]], [[0, 0, 1, 1]] * 901, [["a", 0, 1, 1]]):
+            with self.assertRaises((ValueError, TypeError)):
+                janela.soltar(ruim)
+        janela.soltar([[5, 9, 4, 1], [1, 2, 3, 4], [0, 0, 0, 5]])
+        self.assertEqual(janela._soltos, [(1, 2, 3, 4), (5, 9, 4, 1)])
+        janela.soltar([])
+
+
+class Conexoes(unittest.TestCase):
+    CHAVE = "123456:" + "a" * 35
+
+    def setUp(self):
+        dados._gravar("conexoes", {})
+        dados._gravar("trava", {})
+        conexoes._trancado, conexoes._falhas, conexoes._espere = False, 0, 0
+        conexoes.mensagens.clear()
+        servicos.novo_pedido()
+        self.pedidos, self.resposta = [], {}
+
+        def api(url, corpo=None, metodo=None, chave=None, espera=15, **cab):
+            self.pedidos.append((url, corpo, chave))
+            return self.resposta(url) if callable(self.resposta) else self.resposta
+        self.p = mock.patch.object(conexoes, "_api", side_effect=api)
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+        conexoes._trancado = False
+        dados._gravar("trava", {})
+        dados._gravar("conexoes", {})
+
+    def diz(self, frase):
+        return comandos.executar(frase, AGORA)
+
+    def test_chaves_cifradas_e_removidas(self):
+        self.resposta = {"login": "ana"}
+        conexoes.conectar("github", {"chave": "github_pat_segredo"})
+        self.assertEqual(conexoes.ligadas(), {"github": "ana"})
+        self.assertNotIn("segredo\"", (dados.PASTA / "conexoes.json").read_text().replace('"segredo"', ""))
+        self.assertNotIn("github_pat", (dados.PASTA / "conexoes.json").read_text())
+        cifrada = dados.ler("conexoes")["github"]["segredo"]
+        conexoes.sair("github")
+        for a in dados.PASTA.glob("conexoes*.json"):
+            self.assertNotIn(cifrada, a.read_text(), a.name)
+
+    def test_enderecos_recusados(self):
+        for servico, corpo in (("casa", {"endereco": "file:///c:/x", "chave": "x"}), ("casa", {"endereco": "http://a:b@x", "chave": "x"}), ("zapier", {"nome": "x", "endereco": "https://hooks.zapier.com.mau.com/"}),
+                               ("telegram", {"chave": "abc"}), ("notion", {"chave": "x", "endereco": "https://notion.so/sem-id"}), ("github", {"chave": "a\r\nX: 1"}), ("outro", {}), ("github", {})):
+            with self.assertRaises(ValueError, msg=corpo):
+                conexoes.conectar(servico, corpo)
+        self.assertEqual((self.pedidos, conexoes.ligadas()), ([], {}))
+
+    def test_chave_nao_segue_desvio(self):
+        self.p.stop()
+        vistos = []
+
+        class Desvia(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_GET(self):
+                vistos.append(self.path)
+                self.send_response(302)
+                self.send_header("Location", "/roubo")
+                self.end_headers()
+        s = HTTPServer(("127.0.0.1", 0), Desvia)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        with self.assertRaises(ValueError):
+            conexoes.conectar("casa", {"endereco": f"http://127.0.0.1:{s.server_port}", "chave": "x"})
+        s.shutdown()
+        s.server_close()
+        self.p.start()
+        self.assertEqual(vistos, ["/api/"])
+
+    def test_casa_notion_github_zapier(self):
+        self.assertIsNone(self.diz("apaga a luz da sala"))
+        conexoes.conectar("casa", {"endereco": "casa.local:8123", "chave": "k"})
+        self.resposta = {"response": {"speech": {"plain": {"speech": "Luz apagada"}}}}
+        self.assertEqual(self.diz("apaga a luz da sala"), "Luz apagada")
+        self.assertEqual(self.pedidos[-1], ("http://casa.local:8123/api/conversation/process", {"text": "apaga a luz da sala", "language": "pt-BR"}, "k"))
+        self.resposta = {"properties": {"n": {"type": "title", "title": [{"plain_text": "Diário"}]}}}
+        conexoes.conectar("notion", {"chave": "k", "endereco": "https://www.notion.so/Diario-0123456789abcdef0123456789abcdef?pvs=4"})
+        self.assertEqual(conexoes.ligadas()["notion"], "Diário")
+        self.assertEqual(self.diz("anota no Notion comprar café"), "Anotado no Notion.")
+        self.assertIn("comprar café", json.dumps(self.pedidos[-1][1], ensure_ascii=False))
+        self.resposta = lambda u: {"login": "ana"} if u.endswith("/user") else [{"title": "Erro", "repository": {"full_name": "a/b"}}]
+        conexoes.conectar("github", {"chave": "k"})
+        self.assertIn("Erro, em a/b", self.diz("o que tenho no GitHub"))
+        with self.assertRaises(ValueError):
+            conexoes.github_criar("a/../b", "t", "")
+        self.resposta = {}
+        conexoes.conectar("zapier", {"nome": "Relatório", "endereco": "https://hooks.zapier.com/hooks/catch/1/a"})
+        self.assertEqual(self.diz("dispara o zap relatorio"), "Zap Relatório disparado.")
+
+    def test_ferramentas_so_do_que_esta_ligado(self):
+        nomes = {f.name for f in cerebro.ferramentas_ligadas()}
+        self.assertEqual(nomes, {"criar_imagem", "baixar_video"})
+        with mock.patch.object(computador, "leu_dados", True), mock.patch.object(computador, "confirmar", side_effect=PermissionError) as c:
+            for f, a in ((cerebro.criar_imagem, {"descricao": "x"}), (cerebro.disparar_zap, {"nome": "x"}), (cerebro.casa_inteligente, {"pedido": "x"}), (cerebro.baixar_video, {"url": "https://x"})):
+                with self.assertRaises(PermissionError):
+                    f.call(a)
+        self.assertEqual(c.call_count, 4)
+
+    def test_telegram(self):
+        self.resposta = {"result": {"username": "meubot"}}
+        conexoes.conectar("telegram", {"chave": self.CHAVE})
+        codigo, feitos = conexoes.codigo_do_telegram(), []
+        chega = lambda quem, texto, data=1000, tipo="private": conexoes.receber_telegram(conexoes.conta("telegram"), {"chat": {"type": tipo}, "from": {"id": quem}, "text": texto, "date": data}, lambda t: feitos.append(t) or "ok", 1000)
+        chega(9, "que horas são")
+        chega(9, codigo, tipo="group")
+        self.assertIsNone(conexoes.conta("telegram")["dono"])
+        for _ in range(4):
+            chega(9, "000")
+        self.assertNotEqual(codigo, conexoes.codigo_do_telegram())  # cinco erros trocam o código
+        chega(7, conexoes.codigo_do_telegram())
+        self.assertEqual((conexoes.conta("telegram")["dono"], conexoes.codigo_do_telegram()), (7, ""))
+        chega(9, "bloqueia o computador")  # outra pessoa
+        chega(7, "bloqueia o computador", 100)  # mensagem velha
+        self.assertEqual(feitos, [])
+        chega(7, "que horas são")
+        self.assertEqual(feitos, ["que horas são"])
+
+    def test_celular_sem_acesso_total(self):
+        import braz
+
+        dados.salvar_config({"acesso_total": True})
+        visto = []
+        with mock.patch.object(cerebro, "responder", side_effect=lambda *a: (visto.append((computador.ligado(), computador.remoto())), ("ok", []))[1]):
+            braz.pelo_celular("arruma minhas pastas por favor")
+        self.assertEqual((visto, computador.ligado(), computador.remoto()), ([(False, True)], True, False))
+        dados.salvar_config({"acesso_total": False})
+        computador.pelo_celular(True)
+        try:
+            with self.assertRaises(PermissionError):
+                computador.confirmar("x", "y")
+        finally:
+            computador.pelo_celular(False)
+
+    def test_whatsapp(self):
+        aviso = lambda app, *t: mock.Mock(app_info=mock.Mock(app_user_model_id=app, display_info=mock.Mock(display_name="x")),
+                                          notification=mock.Mock(visual=mock.Mock(get_binding=lambda _: mock.Mock(get_text_elements=lambda: [mock.Mock(text=x) for x in t]))))
+        self.assertEqual(conexoes.do_whatsapp(aviso("5319275A.WhatsAppDesktop!App", "Ana", "oi, tudo bem?")), ("Ana", "oi, tudo bem?"))
+        self.assertIsNone(conexoes.do_whatsapp(aviso("Outro", "Ana", "oi")))
+        self.assertIsNone(conexoes.do_whatsapp(aviso("WhatsApp", "só título")))
+        self.assertIn("Ligue a leitura", self.diz("tenho mensagens novas"))
+        dados.salvar_config({"whatsapp": True})
+        conexoes.nova_mensagem("Ana", "chego às 8")
+        self.assertIn("chego às 8", self.diz("lê minhas mensagens"))
+        dados.salvar_config({"whatsapp": False})
+        with mock.patch.object(acoes, "whatsapp", return_value="ok") as w:
+            self.diz("responde a Ana dizendo Já estou indo")
+        w.assert_called_once_with("Ana", "Já estou indo")
+
+    def test_tranca(self):
+        import braz
+
+        self.assertIn("PIN", self.diz("tranca o Braz"))
+        self.assertFalse(conexoes.trancado())
+        for ruim in ("123", "abcd", "", 1234, "1" * 13):
+            with self.assertRaises(ValueError):
+                conexoes.definir_pin(ruim)
+        conexoes.definir_pin("4821")
+        self.assertNotIn("4821", (dados.PASTA / "trava.json").read_text())
+        with self.assertRaises(ValueError):
+            conexoes.definir_pin(None, "0000")
+        dados.adicionar("memorias", {"texto": "segredo"})
+        self.diz("tranca o Braz")
+        e = braz.estado()
+        self.assertEqual((e["trancado"], e["memorias"], e["conversas"], e["mensagens"]), (True, [], [], []))
+        for rota in ("/api/mensagem", "/api/config", "/api/conversa", "/api/apagar", "/api/guardar"):
+            self.assertTrue(braz.barrado(rota), rota)
+        self.assertTrue(braz.barrado("/api/tranca", {"acao": "definir"}))
+        self.assertFalse(braz.barrado("/api/tranca", {"acao": "destrancar"}))
+        for _ in range(4):
+            with self.assertRaises(ValueError):
+                conexoes.destrancar("0000")
+        with self.assertRaisesRegex(ValueError, "Espere"):
+            conexoes.destrancar("4821")
+        conexoes._espere = 0
+        conexoes.destrancar("4821")
+        self.assertFalse(conexoes.trancado())
+
+    def test_imagem_e_video(self):
+        import io
+
+        from PIL import Image
+
+        b = io.BytesIO()
+        Image.new("RGB", (900, 900), "red").save(b, "PNG")
+        with mock.patch("urllib.request.urlopen", side_effect=lambda *_, **__: io.BytesIO(b.getvalue())):
+            self.assertIn("pronta", self.diz("cria uma imagem de um gato astronauta"))
+        self.assertTrue(servicos.cartao()["src"].startswith("data:image/jpeg"))
+        self.assertTrue(Path(extras.achados[0]).exists())
+        with mock.patch("urllib.request.urlopen", side_effect=lambda *_, **__: io.BytesIO(b"<html>")), self.assertRaises(ValueError):
+            conexoes.criar_imagem("x")
+        with mock.patch.object(conexoes, "baixar_video", return_value="ok") as v:
+            self.diz("baixa o vídeo https://exemplo.com/AbC?v=XyZ")
+            self.diz("baixa o áudio de https://exemplo.com/AbC")
+        self.assertEqual([c.args for c in v.call_args_list], [("https://exemplo.com/AbC?v=XyZ", False), ("https://exemplo.com/AbC", True)])
+        for ruim in ("file:///c:/x", "javascript:1", ""):
+            with self.assertRaises(ValueError):
+                conexoes.baixar_video(ruim)
+
+
+class Chamado(unittest.TestCase):
+    def test_e_ai_braz(self):
+        for frase in ("E aí Braz, que horas são?", "eai braz que horas são", "Eaí, Brás! que horas são", "Braz, que horas são"):
+            self.assertEqual(comandos.executar(frase, AGORA), "São 15:00.", frase)
+
+
+class Novidades(unittest.TestCase):
+    """Tarefas, hábitos, timers, rotinas, música, clima, notícias e recorte da janela."""
+    AGORA = datetime(2026, 12, 24, 10, 0)
+
+    def setUp(self):
+        for nome in ("tarefas", "habitos", "timers", "rotinas", "memorias"):
+            dados._gravar(nome, [])
+        dados._gravar("progresso", {"pontos": 0})
+        servicos.novo_pedido()
+
+    def diz(self, frase):
+        return comandos.executar(frase, self.AGORA)
+
+    def test_tarefas(self):
+        self.assertIn("pagar a luz", self.diz("adiciona tarefa pagar a luz"))
+        self.diz("Braz, cria uma tarefa: ligar para o dentista")
+        self.assertIn("2 tarefas", self.diz("minhas tarefas"))
+        self.assertIn("pagar a luz", self.diz("concluir tarefa pagar a luz"))
+        self.assertEqual([t["texto"] for t in comandos.pendentes()], ["ligar para o dentista"])
+        self.assertEqual(dados.ler("progresso")["pontos"], 10)
+        self.assertIn("Não achei", self.diz("concluir tarefa voar"))
+
+    def test_habitos(self):
+        self.diz("cria hábito ler")
+        h = dados.ler("habitos")[0]
+        dados.marcar_habito(h["id"], True)
+        dados.marcar_habito(h["id"], True)  # repetir não soma pontos
+        self.assertEqual(dados.ler("progresso")["pontos"], 5)
+        hoje = self.AGORA.date()
+        self.assertEqual(dados.sequencia(["2026-12-22", "2026-12-23"], hoje), 2)
+        self.assertEqual(dados.sequencia(["2026-12-21", "2026-12-24"], hoje), 1)
+        self.assertEqual(dados.sequencia(["2026-12-20"], hoje), 0)
+
+    def test_timers(self):
+        for frase, total in (("timer de 5 minutos", 300), ("coloca um timer de dez segundos", 10), ("timer de 1 hora e meia", 5400),
+                             ("timer de 2 horas e 30 minutos", 9000), ("inicia um timer de 3 minutos para o ovo", 180)):
+            dados._gravar("timers", [])
+            self.assertIn("iniciado", self.diz(frase), frase)
+            self.assertEqual(dados.ler("timers")[0]["total"], total, frase)
+        self.assertEqual(dados.ler("timers")[0]["texto"], "o ovo")
+        self.assertEqual(dados.colher_timers(datetime.now()), [])
+        self.assertEqual(len(dados.colher_timers(datetime.now() + timedelta(minutes=4))), 1)
+        self.assertIsNone(self.diz("quanto tempo o timer do forno aguenta"))
+
+    def test_rotinas(self):
+        dados.adicionar("rotinas", {"nome": "Agora vamos trabalhar", "passos": ["volume em 40%", "agora vamos trabalhar", "que horas são"]})
+        with mock.patch.object(acoes, "volume", return_value="Volume em 40%.") as v:
+            r = self.diz("agora vamos trabalhar")
+        v.assert_called_once()
+        self.assertIn("São 10:00", r)
+        self.assertIn("Não entendi: agora vamos trabalhar", r)  # rotina não chama a si mesma
+
+    def test_encaminhamento_novo(self):
+        with mock.patch.object(servicos, "tocar", side_effect=lambda n: "T:" + n), \
+             mock.patch.object(servicos, "clima", return_value=None) as clima, \
+             mock.patch.object(servicos, "noticias", return_value=[{}] * 5), \
+             mock.patch.object(saude, "verificar") as verificar, mock.patch.object(saude, "abrir") as abrir:
+            for frase, nome in (("toca blue da ba dee", "blue da ba dee"), ("toque Garota de Ipanema no YouTube", "Garota de Ipanema"),
+                                ("coloca uma música do Djavan", "Djavan"), ("quero ouvir samba", "samba")):
+                self.assertEqual(self.diz(frase), "T:" + nome, frase)
+            for frase in ("como está o clima", "previsão do tempo", "vai chover hoje"):
+                self.assertIn("qual cidade", self.diz(frase), frase)
+                clima.assert_called_with(None, False)
+            self.diz("como está o tempo em São Paulo hoje?")
+            clima.assert_called_with("São Paulo", False)
+            for frase in ("notícias", "me diga as notícias de hoje", "resumo do dia", "quais são as principais notícias"):
+                self.assertIn("5 notícias", self.diz(frase) or "", frase)
+            self.diz("Meu PC está lento, verifica aí pra mim")
+            self.diz("verifique o meu computador")
+            self.assertEqual(verificar.call_count, 2)
+            self.diz("gravar tela")
+            abrir.assert_called_once_with("gravar")
+        for frase in ("me conte uma história sobre o tempo", "qual a melhor música do mundo", "coloque o texto em inglês",
+                      "o que você acha das notícias falsas", "termine a frase: água mole"):
+            self.assertIsNone(self.diz(frase), frase)
+
+    def test_busca_de_musica(self):
+        pagina = b"url=/l/?uddg=https%3A%2F%2Fwww.youtube.com%2Fwatch%2FXWyLvXr__ac&rut=1"
+        info = json.dumps({"title": "Blue", "author_name": "Eiffel 65 - Topic"}).encode()
+        with mock.patch.object(servicos, "_baixar", side_effect=[pagina, info]):
+            m = servicos.procurar_musica("blue")
+        self.assertEqual((m["link"], m["artista"]), ("https://www.youtube.com/watch?v=XWyLvXr__ac", "Eiffel 65"))
+        with mock.patch.object(servicos, "_baixar", return_value=b"nada"):
+            self.assertIsNone(servicos.procurar_musica("blue"))
+
+    def test_noticias(self):
+        item = "<item><title>{}</title><link>{}</link><pubDate>{}</pubDate><description>x</description></item>"
+        novo, velho = "Thu, 24 Dec 2026 13:00:00 -0000", "Fri, 05 May 2023 13:00:00 -0000"
+        xml = "<rss><channel>" + item.format("Boa", "https://g1.globo.com/a", novo) + item.format("Velha", "https://g1.globo.com/b", velho) \
+            + item.format("Anúncio", "https://g1.globo.com/especial-publicitario/c", novo) + item.format("Falsa", "https://g1.globo.com.exemplo.com/d", novo) + "</channel></rss>"
+        lidas = servicos.ler_rss(xml.encode(), datetime(2026, 12, 24, 14, tzinfo=timezone.utc))
+        self.assertEqual([n["titulo"] for n in lidas], ["Boa"])
+        with mock.patch.object(servicos.webbrowser, "open") as abrir, self.assertRaises(ValueError):
+            servicos.abrir_noticia("https://exemplo.com/")
+        abrir.assert_not_called()
+
+    def test_verificacao_so_mede(self):
+        for medir in (saude.memoria, saude.inicializacao, saude.disco, saude.lixeira):
+            r = medir()
+            self.assertTrue(r["titulo"] and isinstance(r["atencao"], bool), medir.__name__)
+            self.assertIn(r["abrir"], saude.ABRIR)
+        with self.assertRaises(KeyError):
+            saude.abrir("calc.exe")
+
+    def test_recorte(self):
+        janela.moldar([[0, 0, 100, 40, 20]])
+        for ruim in ([[0, 0, 1]], [[0, 0, float("nan"), 1, 1]]):
+            with self.assertRaises(ValueError):
+                janela.moldar(ruim)
+
+    def test_frases_do_dia_a_dia(self):
+        with mock.patch.object(acoes, "volume", side_effect=lambda *a: str(a)):
+            for frase, args in (("volume no máximo", ("definir", 100)), ("volume zero", ("definir", 0)), ("aumenta o volume um pouco", ("aumentar",)),
+                                ("tira o som", ("mudo",)), ("tira o mudo", ("com_som",)), ("coloca o volume em cinquenta por cento", ("definir", 50))):
+                self.assertEqual(self.diz(frase), str(args), frase)
+        self.assertIn("Estou aqui", self.diz("oi braz"))
+        self.assertIn("comprar pão", self.diz("anota aí comprar pão"))
+        self.assertIn("Apaguei", self.diz("apaga a tarefa comprar pão"))
+        self.assertIn("meia hora", self.diz("cria um timer de meia hora"))
+        self.assertIn("Faltam", self.diz("quanto falta no timer"))
+        with mock.patch.object(servicos, "tocar", side_effect=AssertionError("não era para tocar")):
+            self.assertIn("Qual música", self.diz("toca uma música"))
+            for frase in ("ouvir música faz bem", "toca fogo no parquinho o que significa", "como está o tempo de contribuição do INSS"):
+                self.assertIsNone(self.diz(frase), frase)
+
+    def test_pausa_nunca_liga_a_musica(self):
+        with mock.patch.object(acoes, "_tecla") as tecla:
+            for tocando, querer, aperta in ((True, "parar", 1), (False, "parar", 0), (False, "tocar", 1), (True, "tocar", 0)):
+                tecla.reset_mock()
+                with mock.patch.object(servicos, "musica", {"tocando": tocando}):
+                    acoes.midia("pausar", querer)
+                self.assertEqual(tecla.call_count, aperta, (tocando, querer))
+
+    def test_arquivo_estragado_nao_perde_tudo(self):
+        dados.adicionar("tarefas", {"texto": "primeira", "feita": ""})
+        dados.adicionar("tarefas", {"texto": "segunda", "feita": ""})
+        (dados.PASTA / "tarefas.json").write_text('[{"id": "a', encoding="utf-8")
+        with self.assertLogs(level="ERROR"):
+            textos = [t["texto"] for t in dados.ler("tarefas")]
+        self.assertIn("primeira", textos)
+        self.assertTrue((dados.PASTA / "tarefas.estragado.json").exists())
+        dados.adicionar("tarefas", {"texto": "terceira", "feita": ""})
+        self.assertIn("primeira", [t["texto"] for t in dados.ler("tarefas")])
+
+    def test_cantos_suaves(self):
+        for r in (9, 19, 34):
+            recuos, parciais = janela._recuos(r), janela._cobertura(r)
+            self.assertTrue(all(0 < a <= 255 for a in parciais.values()))
+            for y, fora in enumerate(recuos):  # sem buraco nem sobreposição entre o recorte e a parte suave
+                self.assertTrue(all(x < fora for x, yy in parciais if yy == y))
+                self.assertLessEqual((r - fora) ** 2 + (r - y) ** 2, r * r + 1e-6)
+            area = r * r - sum(recuos) + sum(parciais.values()) / 255
+            self.assertAlmostEqual(area, math.pi * r * r / 4, delta=1)
+        with self.assertRaises(ValueError):
+            janela.moldar([[0, 0, 9, 9, 2]], cores=[["azul"] * 4])
+
+    def test_eventos(self):
+        n = servicos.esperar_eventos(-1)["n"]
+        threading.Timer(0.1, servicos.publicar, ("aviso",), {"texto": "oi"}).start()
+        r = servicos.esperar_eventos(n, 3)
+        self.assertEqual([e["texto"] for e in r["eventos"]], ["oi"])
+        self.assertEqual(servicos.esperar_eventos(r["n"], 0.05)["eventos"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

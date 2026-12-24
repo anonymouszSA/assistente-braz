@@ -1,0 +1,15 @@
+anthropic>=1.5,<2
+openai>=3.76,<4
+pillow>=11
+psutil>=7,<8
+pycaw>=20240210
+winrt-runtime>=3
+winrt-Windows.Media.Control>=3
+winrt-Windows.Foundation>=3
+winrt-Windows.Foundation.Collections>=3
+winrt-Windows.Storage.Streams>=3
+winrt-Windows.ApplicationModel>=3
+winrt-Windows.UI.Notifications>=3
+winrt-Windows.UI.Notifications.Management>=3
+winrt-Windows.Security.Credentials.UI>=3
+yt-dlp[default,deno]
