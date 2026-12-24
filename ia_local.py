@@ -1,10 +1,16 @@
 """IA que vem junto com o Braz, na pasta "ia" ao lado do aplicativo. Sem a pasta, usa o Ollama do PC."""
 import ctypes
+import hashlib
 import logging
 import os
+import shutil
 import socket
 import subprocess
 import threading
+import time
+import urllib.error
+import urllib.request
+import winreg
 from ctypes import wintypes
 from pathlib import Path
 
@@ -15,6 +21,140 @@ _processo = None
 _grupo = None
 _trava = threading.Lock()
 sem_placa = False  # descoberto na partida: sem placa de vídeo, mandamos menos coisa para a IA
+
+
+# O instalador traz só o programa; o modelo vem do repositório oficial do Ollama e só vale se a assinatura bater.
+OFICIAL = "https://registry.ollama.ai/v2/library/qwen3/blobs/sha256:"
+MODELOS = {"leve": {"nome": "Leve", "tamanho": 2497280480, "soma": "85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9"},
+           "completa": {"nome": "Completa", "tamanho": 5225374496, "soma": "a3de86cd1c132c822487ededd47a324c50491393e6565cd14bafa40d0b8e686f"}}
+BLOBS = PASTA / "modelos" / "blobs"
+MANIFESTO = PASTA / "modelos" / "manifests-v2" / "ollama.com" / "library" / "braz" / "latest"
+_baixa = {"fase": "", "qual": "", "feito": 0, "erro": ""}
+_trava_baixa = threading.Lock()
+
+
+def _blob(qual):
+    return BLOBS / ("sha256-" + MODELOS[qual]["soma"])
+
+
+def modelo_pronto():
+    """Qual modelo está instalado por inteiro, ou vazio."""
+    try:
+        texto = MANIFESTO.read_text(encoding="utf-8")
+        return next((q for q, m in MODELOS.items() if m["soma"] in texto and _blob(q).stat().st_size == m["tamanho"]), "")
+    except OSError:
+        return ""
+
+
+def situacao():
+    if not embutida():
+        return None
+    pronto, qual = modelo_pronto(), _baixa["qual"]
+    total = MODELOS[qual]["tamanho"] if qual else 0
+    return {**_baixa, "pronto": pronto, "total": total, "porcento": int(_baixa["feito"] * 100 / total) if total else 0, "indicado": indicado(),
+            "modelos": {q: {"nome": m["nome"], "gb": round(m["tamanho"] / 1e9, 1)} for q, m in MODELOS.items()}}
+
+
+def recado():
+    """O que dizer a quem conversa antes de a IA estar pronta."""
+    s = situacao()
+    if s["fase"] == "erro":
+        return f"Ainda não consegui baixar a minha inteligência: {s['erro']}. Vou tentar de novo. Lembretes, contas, volume e música já funcionam."
+    return f"Ainda estou baixando a minha inteligência: {s['porcento']}% pronto. Isso acontece só uma vez. Lembretes, contas, volume e música já funcionam."
+
+
+def _placa_gb():
+    """Memória da maior placa de vídeo, pelo registro do Windows."""
+    maior, base = 0, r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+    for i in range(12):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, f"{base}\\{i:04d}") as k:
+                maior = max(maior, int(winreg.QueryValueEx(k, "HardwareInformation.qwMemorySize")[0]))
+        except (OSError, TypeError, ValueError):
+            pass
+    return maior / 1024**3
+
+
+_indicado = ""
+
+
+def indicado():
+    """A completa precisa de placa de 8 GB e 16 GB de memória; para os outros PCs, a leve."""
+    global _indicado
+    if not _indicado:
+        import psutil
+
+        _indicado = "completa" if _placa_gb() >= 7.5 and psutil.virtual_memory().total >= 15 * 1024**3 else "leve"
+    return _indicado
+
+
+def baixar(qual=""):
+    """Baixa o modelo em segundo plano. Continua de onde parou, mesmo depois de fechar o Braz."""
+    qual = qual or indicado()
+    if qual not in MODELOS:
+        raise ValueError("Modelo inválido.")
+    if embutida() and modelo_pronto() != qual:
+        if not _trava_baixa.acquire(blocking=False):
+            raise ValueError("Já estou baixando uma inteligência. Espere terminar.")
+        _baixa.update(fase="baixando", qual=qual, feito=0, erro="")
+        threading.Thread(target=_baixar_ate_conseguir, args=(qual,), daemon=True).start()
+
+
+def _baixar_ate_conseguir(qual):
+    try:
+        espera = 5
+        while True:
+            try:
+                _baixar(qual)
+                _baixa.update(fase="", qual="", feito=0, erro="")
+                return
+            except Exception as e:
+                logging.error("ia: download: %s", e)
+                _baixa.update(fase="erro", erro=str(e) if isinstance(e, ValueError) else "a internet falhou no meio do caminho")
+            time.sleep(espera)
+            espera = min(espera * 2, 300)
+    finally:
+        _trava_baixa.release()
+
+
+def _baixar(qual):
+    m, final = MODELOS[qual], _blob(qual)
+    parcial = final.with_suffix(".baixando")
+    BLOBS.mkdir(parents=True, exist_ok=True)
+    if not (final.exists() and final.stat().st_size == m["tamanho"]):
+        feito = parcial.stat().st_size if parcial.exists() else 0
+        if shutil.disk_usage(BLOBS).free < m["tamanho"] - feito + 1024**3:
+            raise ValueError(f"falta espaço no disco, preciso de {round((m['tamanho'] - feito) / 1e9) + 1} GB livres")
+        _baixa.update(fase="baixando", feito=feito, erro="")
+        if feito < m["tamanho"]:
+            pedido = urllib.request.Request(OFICIAL + m["soma"], headers={"User-Agent": "AssistenteBraz", **({"Range": f"bytes={feito}-"} if feito else {})})
+            with urllib.request.urlopen(pedido, timeout=60) as r, open(parcial, "ab" if r.status == 206 else "wb") as f:
+                feito = f.tell()
+                while bloco := r.read(1 << 20):
+                    f.write(bloco)
+                    feito += len(bloco)
+                    _baixa["feito"] = feito
+            if feito < m["tamanho"]:
+                raise OSError("o download parou antes do fim")
+        _baixa["fase"] = "conferindo"
+        with open(parcial, "rb") as f:
+            certo = hashlib.file_digest(f, "sha256").hexdigest() == m["soma"]
+        if not certo:
+            parcial.unlink()
+            raise ValueError("o arquivo veio danificado")
+    _baixa["fase"] = "conferindo"
+    parar()
+    if parcial.exists():
+        os.replace(parcial, final)
+    receita = PASTA / "receitas" / qual  # os arquivos pequenos, que dizem como o Braz usa o modelo
+    shutil.copytree(receita, PASTA / "modelos", dirs_exist_ok=True, ignore=shutil.ignore_patterns("manifests-v2"))
+    MANIFESTO.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(receita / MANIFESTO.relative_to(PASTA / "modelos"), MANIFESTO)  # por último: é ele que diz que está pronto
+    for outro in MODELOS:
+        if outro != qual:
+            _blob(outro).unlink(missing_ok=True)
+            _blob(outro).with_suffix(".baixando").unlink(missing_ok=True)
+    iniciar()
 
 
 def embutida():
@@ -50,7 +190,7 @@ def iniciar():
     """Liga a IA embutida, se ela ainda não estiver ligada."""
     global _processo
     with _trava:
-        if not embutida() or _processo and _processo.poll() is None:
+        if not embutida() or not modelo_pronto() or _processo and _processo.poll() is None:
             return
         with socket.socket() as s:
             if s.connect_ex(("127.0.0.1", PORTA)) == 0:

@@ -1,4 +1,6 @@
 """Testes: python testes.py. Usa pasta temporária, ações simuladas e uma API falsa."""
+import hashlib
+import io
 import json
 import math
 import os
@@ -13,6 +15,7 @@ from unittest import mock
 
 os.environ["BRAZ_DADOS"] = tempfile.mkdtemp()
 import acoes
+import atualizar
 import cerebro
 import comandos
 import computador
@@ -484,7 +487,7 @@ class IaEmbutida(unittest.TestCase):
     def test_espera_a_ia_acordar(self):
         dados.salvar_config({"modelo": "auto"})
         respostas = iter([{}, {}, {}])
-        with mock.patch.object(ia_local, "embutida", return_value=True), mock.patch.object(ia_local, "iniciar") as i, mock.patch.object(cerebro.time, "sleep"), \
+        with mock.patch.object(ia_local, "embutida", return_value=True), mock.patch.object(ia_local, "iniciar") as i, mock.patch.object(ia_local, "modelo_pronto", return_value="leve"), mock.patch.object(cerebro.time, "sleep"), \
                 mock.patch.object(cerebro, "modelos_locais", side_effect=lambda: next(respostas, {"local:braz": "braz"})):
             self.assertEqual(cerebro.candidatos(), [("local", "braz")])
             i.assert_called()
@@ -1003,6 +1006,114 @@ class Novidades(unittest.TestCase):
         r = servicos.esperar_eventos(n, 3)
         self.assertEqual([e["texto"] for e in r["eventos"]], ["oi"])
         self.assertEqual(servicos.esperar_eventos(r["n"], 0.05)["eventos"], [])
+
+
+class Resposta(io.BytesIO):
+    def __init__(self, dado, status=200):
+        super().__init__(dado)
+        self.status = status
+
+
+class BaixarIA(unittest.TestCase):
+    """Download do modelo: continua de onde parou, confere a assinatura e só então fica pronto."""
+
+    def setUp(self):
+        self.t = tempfile.TemporaryDirectory()
+        p = Path(self.t.name)
+        self.dado = b"modelo" * 1000
+        soma = hashlib.sha256(self.dado).hexdigest()
+        rel = Path("manifests-v2/ollama.com/library/braz/latest")
+        (p / "receitas/leve" / rel).parent.mkdir(parents=True)
+        (p / "receitas/leve" / rel).write_text(soma)
+        (p / "receitas/leve/blobs").mkdir()
+        (p / "receitas/leve/blobs/config").write_text("{}")
+        (p / "ollama.exe").write_text("")
+        modelos = {"leve": {"nome": "Leve", "tamanho": len(self.dado), "soma": soma}, "completa": {"nome": "Completa", "tamanho": 5, "soma": "b" * 64}}
+        self.ps = [mock.patch.multiple(ia_local, PASTA=p, PROGRAMA=p / "ollama.exe", BLOBS=p / "modelos/blobs", MANIFESTO=p / "modelos" / rel, MODELOS=modelos, iniciar=mock.DEFAULT, parar=mock.DEFAULT)]
+        for q in self.ps:
+            q.start()
+
+    def tearDown(self):
+        for q in self.ps:
+            q.stop()
+        self.t.cleanup()
+
+    def test_continua_e_confere(self):
+        ia_local.BLOBS.mkdir(parents=True)
+        parcial = ia_local._blob("leve").with_suffix(".baixando")
+        parcial.write_bytes(self.dado[:100])
+        self.assertEqual(ia_local.modelo_pronto(), "")
+        with mock.patch("urllib.request.urlopen", return_value=Resposta(self.dado[100:], 206)) as u:
+            ia_local._baixar("leve")
+        self.assertEqual(u.call_args.args[0].get_header("Range"), "bytes=100-")
+        self.assertEqual(ia_local.modelo_pronto(), "leve")
+        self.assertTrue((ia_local.BLOBS / "config").exists())
+        self.assertFalse(parcial.exists())
+
+    def test_danificado_nao_fica_pronto(self):
+        with mock.patch("urllib.request.urlopen", return_value=Resposta(b"x" * len(self.dado))), self.assertRaises(ValueError):
+            ia_local._baixar("leve")
+        self.assertEqual(ia_local.modelo_pronto(), "")
+        with mock.patch("urllib.request.urlopen", return_value=Resposta(self.dado[:50])), self.assertRaises(OSError):
+            ia_local._baixar("leve")
+        self.assertEqual(ia_local.modelo_pronto(), "")
+        self.assertIn("baixando", ia_local.recado())
+
+
+class Atualizar(unittest.TestCase):
+    def setUp(self):
+        self.t = tempfile.TemporaryDirectory()
+        p = Path(self.t.name)
+        (p / "braz.instalado").write_text("1.1.0")
+        self.exe = b"instalador novo"
+        self.ultima = {"tag_name": "v99.0.0", "body": "Novidades", "assets": [{"name": atualizar.ARQUIVO, "size": len(self.exe), "digest": "sha256:" + hashlib.sha256(self.exe).hexdigest(),
+                                                                               "browser_download_url": atualizar.ORIGEM + "v99.0.0/" + atualizar.ARQUIVO}]}
+        self.p = mock.patch.multiple(atualizar, INSTALADO=p, PASTA=p / "atualizacao")
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+        self.t.cleanup()
+
+    def rede(self, exe=None):
+        return mock.patch.object(atualizar, "_abrir", side_effect=lambda url, espera=0: Resposta(json.dumps(self.ultima).encode() if url == atualizar.API else self.exe if exe is None else exe))
+
+    def test_baixa_confere_e_instala(self):
+        with self.rede():
+            self.assertEqual(atualizar.verificar()["fase"], "pronta")
+        with mock.patch("subprocess.Popen") as abre:
+            self.assertTrue(atualizar.ao_abrir())
+            self.assertIn("/atualizar", abre.call_args.args[0])
+            self.assertFalse(atualizar.ao_abrir())  # acabou de falhar: abre normalmente
+            aviso = atualizar.PASTA / "pronta.json"
+            for vez, tenta in ((1, True), (3, False)):  # não tenta para sempre
+                aviso.write_text(json.dumps({**json.loads(aviso.read_text()), "tentativas": vez, "quando": 0}))
+                self.assertEqual(atualizar.ao_abrir(), tenta)
+        with self.rede():
+            atualizar.verificar()
+        self.assertFalse(atualizar.ao_abrir())  # procurar de novo não zera a contagem
+        dados.salvar_config({"atualizar_sozinho": False})
+        self.assertFalse(atualizar.ao_abrir())
+        dados.salvar_config({"atualizar_sozinho": True})
+
+    def test_recusa_o_que_nao_confere(self):
+        with self.rede(b"instalador ruim"):
+            self.assertEqual(atualizar.verificar()["fase"], "erro")
+        with self.rede():
+            atualizar.verificar()
+        (atualizar.PASTA / atualizar.ARQUIVO).write_bytes(b"trocado depois")
+        with self.assertRaises(ValueError):
+            atualizar.aplicar()
+        self.ultima["assets"][0]["browser_download_url"] = "https://exemplo.com/x.exe"
+        with self.rede():
+            self.assertEqual(atualizar.verificar()["fase"], "erro")
+
+    def test_ja_e_a_ultima(self):
+        for tag in ("v1.0.0", "v" + atualizar.VERSAO, "teste"):
+            self.ultima["tag_name"] = tag
+            with self.rede():
+                self.assertEqual(atualizar.verificar()["fase"], "em dia")
+        self.assertLess(atualizar._numeros("v1.9.0"), atualizar._numeros("1.10.0"))
 
 
 if __name__ == "__main__":

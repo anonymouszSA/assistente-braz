@@ -116,7 +116,7 @@ CAMPO_CHAVE = {"claude": "chave", "openai": "chave_openai", "gemini": "chave_gem
 def salvar_config(mudancas):
     with _trava:
         cfg = _ler("config")
-        for campo in ("modelo", "pesquisa_web", "acesso_total", "nome", "cidade", "preferida", "copiados", "whatsapp", "sempre_ouvir"):
+        for campo in ("modelo", "pesquisa_web", "acesso_total", "nome", "cidade", "preferida", "copiados", "whatsapp", "sempre_ouvir", "atualizar_sozinho"):
             if campo in mudancas:
                 cfg[campo] = mudancas[campo]
         if "chave" in mudancas:

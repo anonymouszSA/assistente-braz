@@ -82,6 +82,8 @@ def modelos_locais():
 
 def _esperar_ia_do_pc(segundos=60):
     """A IA que vem com o Braz demora um pouco para abrir; espera em vez de desistir."""
+    if ia_local.embutida() and not ia_local.modelo_pronto():
+        return  # ainda está baixando: não adianta esperar
     ia_local.iniciar()
     fim = time.time() + segundos
     while not modelos_locais() and time.time() < fim:
@@ -859,6 +861,8 @@ def explicar_erro(e):
     ia = PROVEDORES[escolha()[0]]
     if isinstance(e, SemAcesso):
         if escolha()[0] == "local" or escolha()[0] == "auto" and ia_local.embutida():
+            if ia_local.embutida() and not ia_local.modelo_pronto():
+                return ia_local.recado()
             return "A IA do PC ainda está abrindo. Tente de novo em alguns segundos." if ia_local.embutida() else "Não encontrei o Ollama com um modelo instalado neste PC. Abra o Ollama ou escolha outra opção em Configurações."
         como = "conecte o Gemini ou o Groq, que têm plano grátis," if escolha()[0] == "auto" else f"cole uma chave da API do {ia['nome']}"
         return (f"Ainda não sei responder isso sozinho. Para conversas e perguntas, {como} "

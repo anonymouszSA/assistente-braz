@@ -10,10 +10,12 @@ import os
 import re
 import secrets
 import shutil
+import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote, urlencode, urlparse
@@ -436,6 +438,27 @@ def _baixar(url, so_audio):
     servicos.publicar("aviso", motivo="video", rotulo="Vídeo", texto=texto, hora=f"{datetime.now():%H:%M}", fala=texto.split(":")[0] + ".")
 
 
+DENO = {"url": "https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-pc-windows-msvc.zip",
+        "soma": "428008ea031e5de664a50d321e1f628bde45d6d40d333e861868b1af412340b2"}
+
+
+def _deno():
+    """O YouTube exige este programa. Pesa 97 MB, então só é baixado no primeiro vídeo."""
+    ja = shutil.which("deno") or next((str(p) for p in (Path(sys.executable).with_name("deno.exe"), dados.PASTA.parent / "programas" / "deno.exe") if p.exists()), "")
+    if ja:
+        return ja
+    destino = dados.PASTA.parent / "programas" / "deno.exe"
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    with urllib.request.urlopen(DENO["url"], timeout=60) as r:
+        conteudo = zipfile.ZipFile(io.BytesIO(r.read())).read("deno.exe")
+    if hashlib.sha256(conteudo).hexdigest() != DENO["soma"]:
+        raise ValueError("o componente de vídeo veio danificado")
+    tmp = destino.with_suffix(".tmp")
+    tmp.write_bytes(conteudo)
+    os.replace(tmp, destino)
+    return str(destino)
+
+
 def baixar_agora(url, so_audio=False):
     import yt_dlp
 
@@ -446,6 +469,11 @@ def baixar_agora(url, so_audio=False):
     opcoes = {"noplaylist": True, "quiet": True, "no_warnings": True, "noprogress": True, "windowsfilenames": True, "max_filesize": 2 * 1024**3,
               "outtmpl": str(pasta / "%(title).80s [%(id).20s].%(ext)s"), "socket_timeout": 20, "retries": 3, "enable_file_urls": False,
               "format": ("ba[ext=m4a]/ba/b" if so_audio else "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*[height<=1080]+ba/b" if junta else "b[ext=mp4]/b")}
+    if re.search(r"//([\w-]+\.)*(youtube\.com|youtu\.be)/", url):
+        try:
+            opcoes["js_runtimes"] = {"deno": {"path": _deno()}}
+        except (OSError, ValueError) as e:
+            logging.error("vídeo: componente: %s", e)
     with yt_dlp.YoutubeDL(opcoes) as y:
         info = y.extract_info(url)
         info = info["entries"][0] if info.get("entries") else info

@@ -6,19 +6,23 @@ Um robozinho que mora no alto da tela do Windows, conversa em português e faz c
 
 ## Baixar
 
-Vá em [Releases](../../releases/latest) e baixe **todos** os arquivos de uma das versões para a mesma pasta.
+**[Baixar o instalador](../../releases/latest/download/Instalar-Assistente-Braz.exe)** (78 MB)
+
+Abra o arquivo e clique em **Instalar**. O Windows pode avisar que não conhece o programa, porque ele não tem assinatura digital. O código está todo aqui para quem quiser conferir. Para continuar: **Mais informações** e **Executar assim mesmo**.
+
+Na primeira vez, o Braz escolhe e baixa sozinho a inteligência certa para o seu PC. O resto do app já funciona enquanto isso.
 
 | | Leve | Completa |
 |---|---|---|
-| Para quem | PC simples | Placa de vídeo de 8 GB |
-| Arquivos | `Instalar-BrazLeve.exe` e `BrazLeve.parte1` e `2` | `Instalar-BrazCompleto.exe` e `BrazCompleto.parte1`, `2` e `3` |
-| Download | 2,6 GB | 5,4 GB |
-| Espaço no disco | 4 GB | 7 GB |
-| IA incluída | Qwen3 4B | Qwen3 8B |
+| Para quem | PC simples, 8 GB de memória | Placa de vídeo de 8 GB e 16 GB de memória |
+| Download | 2,5 GB | 5,2 GB |
+| Modelo | Qwen3 4B | Qwen3 8B |
 
-Depois abra o arquivo que começa com `Instalar`. O Windows pode avisar que não conhece o programa, porque ele não tem assinatura digital. O código está todo aqui para quem quiser conferir. Para continuar: **Mais informações** e **Executar assim mesmo**.
+Dá para trocar depois, em Configurações. Precisa de Windows 10 ou 11 de 64 bits com o Microsoft Edge.
 
-Precisa de Windows 10 ou 11 de 64 bits com o Microsoft Edge. Na primeira pergunta, a IA pode levar até um minuto para acordar.
+## Atualizações
+
+O Braz procura versões novas aqui no GitHub, baixa, confere a assinatura do arquivo e troca na próxima vez que abrir. Suas conversas e a inteligência continuam no lugar. Para atualizar na hora ou desligar isso: **Configurações > Atualizações**.
 
 ## O que ele faz
 
@@ -37,6 +41,7 @@ Precisa de Windows 10 ou 11 de 64 bits com o Microsoft Edge. Na primeira pergunt
 
 - O que você conversa com a IA do PC é processado no seu computador, e os dados ficam em `%USERPROFILE%\.assistente-braz`.
 - A voz usa o reconhecimento da Microsoft, pelo Edge. Com o chamado "E aí, Braz" ligado, o som do microfone vai para lá continuamente. Vem desligado.
+- Para se atualizar, o Braz consulta o GitHub. A inteligência vem do repositório oficial do Ollama.
 - Clima, notícias, cotações, tradução, imagens e música consultam serviços da internet. A lista está em [LEIA-ME.md](LEIA-ME.md).
 - O **Acesso completo** ao computador vem desligado. Ligado, ações arriscadas pedem o seu clique.
 
@@ -46,7 +51,7 @@ A IA é básica: erra, não sabe de notícias recentes e não vê imagens. Não 
 
 ## Rodar pelo código
 
-Com Python 3.13 instalado, abra `Abrir Assistente Braz.bat`. Para a IA local, instale o [Ollama](https://ollama.com) e um modelo. Testes: `python testes.py`. O instalador é feito pelos arquivos da pasta `instalador`.
+Com Python 3.13 instalado, abra `Abrir Assistente Braz.bat`. Para a IA local, instale o [Ollama](https://ollama.com) e um modelo. Testes: `python testes.py`. Para montar o instalador: `python instalador/montar.py`.
 
 ## Componentes de terceiros
 

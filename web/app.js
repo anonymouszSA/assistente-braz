@@ -278,7 +278,7 @@ function pinta(e) {
   $("n-habitos").textContent = `${e.habitos.filter(h => h.hoje).length}/${e.habitos.length}`; $("n-habitos").hidden = !e.habitos.length;
   $("nv").textContent = "Nv " + (1 + Math.floor(e.pontos / 100)); $("nvBarra").style.width = e.pontos % 100 + "%";
   $("dica").textContent = e.sempre_ouvir ? "Diga “E aí, Braz”" : "Ctrl+Alt+B para falar";
-  pintaIa(e, ia);
+  pintaIa(e, ia); pintaVersao(e);
   $("provedor").replaceChildren(...Object.entries(e.provedores).filter(([v]) => v !== "auto" && v !== "local").map(([v, x]) => new Option(x.nome, v, false, v === e.provedor)));
   $("modelo").replaceChildren(...Object.entries(ia.modelos).map(([v, t]) => new Option(t, v, false, v === e.modelo)));
   $("web").checked = e.pesquisa_web;
@@ -677,6 +677,36 @@ $("verAba").onchange = () => { pref("verAba", $("verAba").checked); pinta(est); 
 $("cSalvar").onclick = tenta(async () => { pinta(await api("contato", {nome: $("cNome").value, telefone: $("cTel").value})); $("cNome").value = $("cTel").value = ""; recado("Contato salvo."); });
 $("encerrar").onclick = tenta(async () => { pararOuvir(); await api("encerrar", {}); });
 
+/* ---------- atualização e download da IA ---------- */
+let vigiaVersao = 0;
+function pintaVersao(e) {
+  const v = e.atualizacao, f = v.fase, b = $("vBotao");
+  $("vTexto").textContent = `Versão ${v.versao}. ` + (!v.instalado ? "Esta cópia roda pelo código e não se atualiza sozinha." : f === "procurando" ? "Procurando…" : f === "baixando" ? `Baixando a ${v.nova}: ${v.porcento}%` : f === "pronta" ? `A ${v.nova} está pronta para instalar.`
+    : f === "disponível" ? `Existe a versão ${v.nova}.` : f === "erro" ? `Não consegui atualizar: ${v.erro}.` : f === "em dia" ? "Você já tem a mais nova." : "");
+  b.hidden = $("vLiga").hidden = !v.instalado;
+  b.textContent = f === "pronta" ? "Instalar agora" : "Procurar atualização"; b.classList.toggle("cheia", f === "pronta"); b.disabled = ["procurando", "baixando"].includes(f);
+  $("vSozinho").checked = v.sozinho;
+  const i = e.ia_baixa, baixando = !!(i && i.fase);
+  document.querySelectorAll(".baixaIa").forEach(c => {
+    c.hidden = !baixando; if (!baixando) return;
+    qs("b", c).textContent = i.fase === "erro" ? `Não consegui baixar a inteligência: ${i.erro}. Vou tentar de novo.` : i.fase === "conferindo" ? "Conferindo a inteligência…" : `Baixando a inteligência ${i.modelos[i.qual].nome}: ${i.porcento}% de ${String(i.modelos[i.qual].gb).replace(".", ",")} GB`;
+    qs("i", c).style.width = i.porcento + "%";
+  });
+  const t = $("trocaIa"); t.hidden = !i || baixando || !i.pronto;
+  if (!t.hidden) {
+    const outra = i.pronto === "leve" ? "completa" : "leve", m = i.modelos[outra];
+    qs("span", t).textContent = `Inteligência instalada: ${i.modelos[i.pronto].nome}. ` + (outra === "completa" ? "A Completa responde melhor, mas pede placa de vídeo de 8 GB." : "A Leve é mais rápida em PCs simples.");
+    qs("button", t).textContent = `Trocar pela ${m.nome} (${String(m.gb).replace(".", ",")} GB)`; qs("button", t).onclick = tenta(async () => pinta(await api("baixar_ia", {qual: outra})));
+  }
+  clearTimeout(vigiaVersao);
+  if (baixando || b.disabled) vigiaVersao = setTimeout(() => atualizar().catch(() => {}), 1500);
+}
+$("vBotao").onclick = tenta(async () => {
+  if (est.atualizacao.fase === "pronta") { $("vTexto").textContent = "Instalando. O Braz vai fechar e abrir de novo."; pararOuvir(); await api("atualizacao", {acao: "instalar"}); return; }
+  await api("atualizacao", {}); setTimeout(() => atualizar().catch(() => {}), 400);
+});
+$("vSozinho").onchange = tenta(async () => pinta(await api("config", {atualizar_sozinho: $("vSozinho").checked})));
+
 /* ---------- cérebro ---------- */
 const MODOS = [["auto", "⚡", "Automático grátis", "Usa o Gemini e o Groq de graça. Se acabar o limite, passa para a IA do seu PC, que não tem limite."], ["escolho", "🎯", "Eu escolho a IA", "Claude, ChatGPT, Gemini ou Groq, no modelo que você quiser."], ["local", "🖥️", "No meu PC", "Sem limite, sem chave e sem custo. É mais básica."]];
 let iaPintada = "";
@@ -684,7 +714,7 @@ function pintaIa(e, ia) {
   const modoIa = ["auto", "local"].includes(e.provedor) ? e.provedor : "escolho", p = e.provedores, quais = modoIa === "auto" ? ["gemini", "groq"] : modoIa === "local" ? [] : [e.provedor];
   $("campoIa").hidden = modoIa !== "escolho"; $("escolhaIa").hidden = modoIa === "auto";
   const aviso = quais.includes("gemini") ? " No plano grátis do Gemini, o Google pode usar o que você envia para melhorar os produtos dele." : "";
-  $("iaEstado").textContent = modoIa === "local" ? (e.ia ? "A IA do PC está pronta, sem limite. Nada sai deste PC quando você conversa com ela." : "Instale o Ollama, baixe um modelo nele e volte aqui.")
+  $("iaEstado").textContent = modoIa !== "escolho" && e.ia_baixa && !e.ia_baixa.pronto ? "A inteligência do PC está sendo baixada, só desta vez. Se quiser conversar agora, cole uma chave grátis no modo Automático." : modoIa === "local" ? (e.ia ? "A IA do PC está pronta, sem limite. Nada sai deste PC quando você conversa com ela." : "Instale o Ollama, baixe um modelo nele e volte aqui.")
     : modoIa === "auto" ? (e.ia ? "Pronto. As chaves são opcionais: com elas as respostas ficam melhores, e a IA do PC cobre quando faltar." : "Crie uma chave grátis em um dos dois sites e cole aqui. Ela fica cifrada neste computador.") + aviso
     : e.ia ? `Pronto para usar o ${ia.nome}. ${["gemini", "groq"].includes(e.provedor) ? "Dentro do plano grátis não há cobrança." : `O uso é cobrado na sua conta em ${ia.site}.`}${aviso}` : `Sem chave, o Braz faz só os comandos do computador. Para conversar, crie uma chave em ${ia.site} e cole aqui. Ela fica cifrada neste computador.${aviso}`;
   const cara = JSON.stringify([modoIa, e.provedor, quais.map(q => p[q].tem_chave), e.ia]);

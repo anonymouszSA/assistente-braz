@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import atualizar
 import conexoes
 import dados
 import extras
@@ -31,6 +32,7 @@ LIMITE = 30 * 1024 * 1024
 ANTIGA = "Assistente Braz (janela antiga)"
 _codigo = ""  # identifica a janela atual; as outras se fecham para não disputar a ilha
 _janela_pronta = threading.Event()
+_servidor = None
 
 
 def servico_dpi():
@@ -123,6 +125,8 @@ def _estado():
     return {
         "ia": cerebro.tem_acesso() or ia_local.embutida() and cerebro.escolha()[0] in ("auto", "local"),
         "ia_embutida": ia_local.embutida(),
+        "ia_baixa": ia_local.situacao(),
+        "atualizacao": atualizar.situacao(),
         "provedor": provedor,
         "modelo": modelo,
         "provedores": {p: {**d, "tem_chave": bool(cfg.get(dados.CAMPO_CHAVE.get(p)))} for p, d in cerebro.provedores().items()},
@@ -216,7 +220,7 @@ def configurar(corpo):
         if dona and dona != destino or destino == "claude" and not dona:
             nome = cerebro.PROVEDORES[destino]["nome"]
             raise ValueError(f"Essa chave é do {cerebro.PROVEDORES[dona]['nome']}, não do {nome}." if dona else f"Essa chave não parece ser do {nome}.")
-    if not all(isinstance(corpo.get(c, False), bool) for c in ("acesso_total", "pesquisa_web", "copiados", "whatsapp", "sempre_ouvir")):
+    if not all(isinstance(corpo.get(c, False), bool) for c in ("acesso_total", "pesquisa_web", "copiados", "whatsapp", "sempre_ouvir", "atualizar_sozinho")):
         raise ValueError("Valor inválido.")
     if not all(isinstance(corpo.get(c) or "", str) for c in ("nome", "preferida", "cidade", "chave")):
         raise ValueError("Valor inválido.")
@@ -450,6 +454,27 @@ def barrado(caminho, corpo=None):
     return conexoes.trancado() and (caminho not in LIVRES or caminho == "/api/tranca" and isinstance(corpo, dict) and corpo.get("acao") != "destrancar")
 
 
+def baixar_ia(corpo):
+    ia_local.baixar(_texto(corpo, "qual", 20))
+    return estado()
+
+
+def atualizacao(corpo):
+    """Procura versão nova ou instala a que já foi baixada."""
+    if corpo.get("acao") == "instalar":
+        atualizar.aplicar()
+        janela.fechar()
+        threading.Thread(target=_servidor.shutdown, daemon=True).start()
+    else:
+        threading.Thread(target=atualizar.verificar, daemon=True).start()
+    return {}
+
+
+def avisar_versao(versao):
+    servicos.publicar("aviso", motivo="versao", rotulo="Atualização", texto=f"A versão {versao} do Braz está pronta. Ela entra na próxima vez que você abrir, ou agora em Configurações.",
+                      hora=f"{datetime.now():%H:%M}", fala="Tenho uma atualização pronta.")
+
+
 def aquecer(_):
     import cerebro
 
@@ -482,7 +507,7 @@ ROTAS = {"/api/mensagem": mensagem, "/api/apagar": apagar, "/api/config": config
          "/api/decidir": decidir, "/api/tarefa": tarefa, "/api/habito": habito, "/api/timer": timer, "/api/memoria": memoria,
          "/api/lembrete": lembrete, "/api/rotina": rotina, "/api/midia": midia, "/api/volume": volume, "/api/ilha": ilha,
          "/api/verificar": verificar, "/api/abrir": abrir, "/api/gaveta": gaveta, "/api/atalho": atalho,
-         "/api/correio": correio, "/api/testar": testar, "/api/conectar": conectar, "/api/recado": recado, "/api/tranca": tranca, "/api/voz": voz, "/api/aquecer": aquecer}
+         "/api/correio": correio, "/api/testar": testar, "/api/conectar": conectar, "/api/recado": recado, "/api/tranca": tranca, "/api/voz": voz, "/api/baixar_ia": baixar_ia, "/api/atualizacao": atualizacao, "/api/aquecer": aquecer}
 
 
 def receber(url, origem, tamanho):
@@ -665,6 +690,7 @@ def cuidar_da_janela():
 
 
 def main():
+    global _servidor
     if len(sys.argv) > 2 and sys.argv[1] == "--alerta":
         return alerta(sys.argv[2])
     if len(sys.argv) > 2 and sys.argv[1] == "--escolher":
@@ -675,7 +701,10 @@ def main():
     dados.PASTA.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(filename=dados.PASTA / "erros.log", level=logging.WARNING, encoding="utf-8",
                         format="%(asctime)s %(message)s")
-    servidor = Servidor(("127.0.0.1", PORTA), Pedido)
+    if atualizar.ao_abrir():
+        return  # o instalador troca os arquivos e abre o Braz de novo
+    servidor = _servidor = Servidor(("127.0.0.1", PORTA), Pedido)
+    threading.Thread(target=atualizar.vigiar, args=(avisar_versao,), daemon=True).start()
     threading.Thread(target=vigiar_lembretes, daemon=True).start()
     threading.Thread(target=__import__, args=("cerebro",), daemon=True).start()  # adianta a carga
     if conexoes.tem_pin():
@@ -688,7 +717,9 @@ def main():
     else:
         for tarefa_de_fundo in (janela.animar_sempre, servicos.vigiar_atalho, abrir_janela, cuidar_da_janela):
             threading.Thread(target=tarefa_de_fundo, daemon=True).start()
-    if ia_local.embutida():
+    if ia_local.embutida() and not ia_local.modelo_pronto():
+        ia_local.baixar()
+    elif ia_local.embutida():
         aquecer({})  # acorda a IA já na abertura; a primeira vez é demorada
     try:
         servidor.serve_forever()
