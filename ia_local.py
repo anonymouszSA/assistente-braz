@@ -24,9 +24,13 @@ sem_placa = False  # descoberto na partida: sem placa de vídeo, mandamos menos 
 
 
 # O instalador traz só o programa; o modelo vem do repositório oficial do Ollama e só vale se a assinatura bater.
-OFICIAL = "https://registry.ollama.ai/v2/library/qwen3/blobs/sha256:"
-MODELOS = {"leve": {"nome": "Leve", "tamanho": 2497280480, "soma": "85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9"},
-           "completa": {"nome": "Completa", "tamanho": 5225374496, "soma": "a3de86cd1c132c822487ededd47a324c50491393e6565cd14bafa40d0b8e686f"}}
+OFICIAL = "https://registry.ollama.ai/v2/library/{}/blobs/sha256:"
+# "completa" é o Qwen3.5 4B sem a parte de imagens: obedece melhor que a 8B antiga e ocupa metade da placa. Mas relê uns mil pedaços de texto a cada
+# pedido: 0,3 s na placa de vídeo, 20 s só no processador. Por isso os PCs sem placa ficam com a "leve" (Qwen3 4B), que não relê.
+# "completa_antiga" (Qwen3 8B) não é mais oferecida, mas continua funcionando para quem já a tem.
+MODELOS = {"leve": {"nome": "Leve", "origem": "qwen3", "tamanho": 2497280480, "soma": "85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9"},
+           "completa": {"nome": "Completa", "origem": "qwen3.5", "tamanho": 2648593216, "soma": "a9d0a3e1d8c91732a3812becd31f8d4a8ff57414903f226306069f0437e2ac50"},
+           "completa_antiga": {"nome": "Completa antiga", "origem": "qwen3", "tamanho": 5225374496, "soma": "a3de86cd1c132c822487ededd47a324c50491393e6565cd14bafa40d0b8e686f"}}
 BLOBS = PASTA / "modelos" / "blobs"
 MANIFESTO = PASTA / "modelos" / "manifests-v2" / "ollama.com" / "library" / "braz" / "latest"
 _baixa = {"fase": "", "qual": "", "feito": 0, "erro": ""}
@@ -79,12 +83,9 @@ _indicado = ""
 
 
 def indicado():
-    """A completa precisa de placa de 8 GB e 16 GB de memória; para os outros PCs, a leve."""
+    """A completa usa uns 3 GB da placa de vídeo, então pede uma de 6 GB; para os outros PCs, a leve."""
     global _indicado
-    if not _indicado:
-        import psutil
-
-        _indicado = "completa" if _placa_gb() >= 7.5 and psutil.virtual_memory().total >= 15 * 1024**3 else "leve"
+    _indicado = _indicado or ("completa" if _placa_gb() >= 5.5 else "leve")
     return _indicado
 
 
@@ -119,6 +120,10 @@ def _baixar_ate_conseguir(qual):
 
 def _baixar(qual):
     m, final = MODELOS[qual], _blob(qual)
+    receita = PASTA / "receitas" / qual  # os arquivos pequenos, que dizem como o Kon usa o modelo
+    receita_manifesto = receita / MANIFESTO.relative_to(PASTA / "modelos")
+    if not receita_manifesto.exists() or m["soma"] not in receita_manifesto.read_text(encoding="utf-8"):
+        raise ValueError("falta a receita dessa inteligência; atualize o Kon")  # antes de baixar gigabytes que não serviriam
     parcial = final.with_suffix(".baixando")
     BLOBS.mkdir(parents=True, exist_ok=True)
     if not (final.exists() and final.stat().st_size == m["tamanho"]):
@@ -127,7 +132,7 @@ def _baixar(qual):
             raise ValueError(f"falta espaço no disco, preciso de {round((m['tamanho'] - feito) / 1e9) + 1} GB livres")
         _baixa.update(fase="baixando", feito=feito, erro="")
         if feito < m["tamanho"]:
-            pedido = urllib.request.Request(OFICIAL + m["soma"], headers={"User-Agent": "AssistenteBraz", **({"Range": f"bytes={feito}-"} if feito else {})})
+            pedido = urllib.request.Request(OFICIAL.format(m["origem"]) + m["soma"], headers={"User-Agent": "AssistenteBraz", **({"Range": f"bytes={feito}-"} if feito else {})})
             with urllib.request.urlopen(pedido, timeout=60) as r, open(parcial, "ab" if r.status == 206 else "wb") as f:
                 feito = f.tell()
                 while bloco := r.read(1 << 20):
@@ -146,10 +151,9 @@ def _baixar(qual):
     parar()
     if parcial.exists():
         os.replace(parcial, final)
-    receita = PASTA / "receitas" / qual  # os arquivos pequenos, que dizem como o Kon usa o modelo
     shutil.copytree(receita, PASTA / "modelos", dirs_exist_ok=True, ignore=shutil.ignore_patterns("manifests-v2"))
     MANIFESTO.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(receita / MANIFESTO.relative_to(PASTA / "modelos"), MANIFESTO)  # por último: é ele que diz que está pronto
+    shutil.copyfile(receita_manifesto, MANIFESTO)  # por último: é ele que diz que está pronto
     for outro in MODELOS:
         if outro != qual:
             _blob(outro).unlink(missing_ok=True)
@@ -198,7 +202,9 @@ def iniciar():
                 return
         ambiente = {**{k: v for k, v in os.environ.items() if not k.upper().startswith("OLLAMA_")},
                     "OLLAMA_HOST": f"127.0.0.1:{PORTA}", "OLLAMA_MODELS": str(PASTA / "modelos"), "OLLAMA_VULKAN": "1", "OLLAMA_NO_CLOUD": "1",
-                    "OLLAMA_KEEP_ALIVE": "10m", "OLLAMA_NUM_PARALLEL": "1", "OLLAMA_MAX_LOADED_MODELS": "1", "OLLAMA_NOPRUNE": "1"}
+                    "OLLAMA_KEEP_ALIVE": "10m", "OLLAMA_NUM_PARALLEL": "1", "OLLAMA_MAX_LOADED_MODELS": "1", "OLLAMA_NOPRUNE": "1",
+                    # a memória da conversa em 8 bits ocupa metade (1,2 GB -> 0,6 GB na completa antiga), sem piorar a bancada
+                    "OLLAMA_FLASH_ATTENTION": "1", "OLLAMA_KV_CACHE_TYPE": "q8_0"}
         _processo = subprocess.Popen([str(PROGRAMA), "serve"], env=ambiente, cwd=PASTA, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                      stderr=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW)
         _prender(_processo)

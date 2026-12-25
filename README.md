@@ -6,7 +6,7 @@ Um robozinho que mora no alto da tela do Windows, conversa em português e faz c
 
 ## Baixar
 
-**[Baixar o instalador](../../releases/latest/download/Instalar-Assistente-Braz.exe)** (78 MB)
+**[Baixar o instalador](../../releases/latest/download/Instalar-Assistente-Braz.exe)** (80 MB)
 
 Abra o arquivo e clique em **Instalar**. O Windows pode avisar que não conhece o programa, porque ele não tem assinatura digital. O código está todo aqui para quem quiser conferir. Para continuar: **Mais informações** e **Executar assim mesmo**.
 
@@ -14,13 +14,13 @@ Na primeira vez, o Kon escolhe e baixa sozinho a inteligência certa para o seu 
 
 | | Leve | Completa |
 |---|---|---|
-| Para quem | PC simples, 8 GB de memória | Placa de vídeo de 8 GB e 16 GB de memória |
-| Download | 2,5 GB | 5,2 GB |
-| Modelo | Qwen3 4B | Qwen3 8B |
+| Para quem | PC sem placa de vídeo dedicada, 8 GB de memória | Placa de vídeo de 6 GB ou mais |
+| Download | 2,5 GB | 2,6 GB |
+| Modelo | Qwen3 4B | Qwen3.5 4B |
 
-Dá para trocar depois, em Configurações. Precisa de Windows 10 ou 11 de 64 bits com o Microsoft Edge.
+Dá para trocar depois, em Configurações. Quem já tinha a Completa antiga (Qwen3 8B, 5,2 GB) continua com ela até escolher trocar em **Configurações > Inteligência**. Precisa de Windows 10 ou 11 de 64 bits com o Microsoft Edge.
 
-Enquanto você usa o PC, a inteligência fica carregada para responder em segundos: a Completa ocupa cerca de 6 GB da placa de vídeo. Ela sai sozinha quando um jogo abre em tela cheia, e dá para desligar isso em **Configurações > Inteligência**.
+Enquanto você usa o PC, a inteligência fica carregada para responder em segundos: a Completa ocupa cerca de 3 GB da placa de vídeo. Ela sai sozinha quando um jogo abre em tela cheia, e dá para desligar isso em **Configurações > Inteligência**.
 
 ## Atualizações
 
@@ -38,6 +38,7 @@ O Kon procura versões novas aqui no GitHub, baixa, confere a assinatura do arqu
 - Conexões opcionais: WhatsApp (só leitura, pelas notificações), Telegram, e-mail, Home Assistant, Notion, GitHub e Zapier
 - Robozinho com cores, olhos, acessórios e muitas caras
 
+![Menu em setores](imagens/menu.png)
 ![Expressões do robozinho](imagens/expressoes.png)
 ![Funções](imagens/funcoes.png)
 ![Conexões](imagens/conexoes.png)
@@ -53,7 +54,7 @@ O Kon procura versões novas aqui no GitHub, baixa, confere a assinatura do arqu
 
 ## Limites
 
-A IA é básica: erra, não sabe de notícias recentes e não vê imagens. Não use para decisões importantes. Se quiser respostas melhores, dá para colocar uma chave do Gemini, Groq, Claude ou ChatGPT em Configurações.
+A IA é básica: erra bastante em cultura geral, não sabe de notícias recentes e não vê imagens. Não use para decisões importantes. Se quiser respostas melhores, dá para colocar uma chave do Gemini, Groq, Claude ou ChatGPT em Configurações.
 
 ## Rodar pelo código
 
@@ -61,4 +62,4 @@ Com Python 3.13 instalado, abra `Abrir Assistente Kon.bat`. Para a IA local, ins
 
 ## Componentes de terceiros
 
-Python (PSF), Ollama e llama.cpp (MIT), Qwen3 da Alibaba Cloud (Apache 2.0) e as bibliotecas de `requirements.txt`. As licenças vão junto no instalador, na pasta `licencas`. O mapa do Brasil usa a malha do IBGE.
+Python (PSF), Ollama e llama.cpp (MIT), Qwen3 e Qwen3.5 da Alibaba Cloud (Apache 2.0) e as bibliotecas de `requirements.txt`. As licenças vão junto no instalador, na pasta `licencas`. O mapa do Brasil usa a malha do IBGE.

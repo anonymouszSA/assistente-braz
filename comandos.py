@@ -21,18 +21,46 @@ NUMEROS = {"um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cin
            "sete": 7, "oito": 8, "nove": 9, "dez": 10, "quinze": 15, "vinte": 20, "trinta": 30,
            "quarenta": 40, "cinquenta": 50, "sessenta": 60, "setenta": 70, "oitenta": 80, "noventa": 90, "cem": 100}
 _NUM = r"(\d+|" + "|".join(NUMEROS) + ")"
-_PERIODO = r"(?:\s+d[ae]\s+(manha|tarde|noite|madrugada))?"
+# horas e minutos ditos por extenso: "às vinte e duas e quinze", "às oito e meia"
+_EXTENSO = {**NUMEROS, "onze": 11, "doze": 12, "treze": 13, "quatorze": 14, "catorze": 14, "dezesseis": 16, "dezessete": 17, "dezoito": 18, "dezenove": 19}
+_NOME_HORA = (r"(?:vinte(?:\s+e\s+(?:uma|duas|tres)\b)?|uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze"
+              r"|dezesseis|dezessete|dezoito|dezenove)\b")
+_NOME_NUMERO = r"(?:(?:vinte|trinta|quarenta|cinquenta)\s+e\s+(?:uma?|dois|duas|tres|quatro|cinco|seis|sete|oito|nove)|" + "|".join(_EXTENSO) + r")\b"
+_QUANTO = r"(?:\d+|" + _NOME_NUMERO + ")"
+_MINUTOS = r"(?:\s+e\s+(?P<{}>\d\d\b|meia\b|" + _NOME_NUMERO + r")(?:\s+minutos?\b)?)"
+_PERIODO = r"\s+d[ae]\s+(?P<{}>manha|tarde|noite|madrugada)"
 _HORA = re.compile(
-    r"\b(?:as|a|ao|pelas)\s+(?P<h1>\d{1,2})(?:(?::|h|\s+e\s+)(?P<m1>\d{2}|meia))?(?:\s*(?:horas?|h))?"
-    + _PERIODO.replace("(manha", "(?P<p1>manha") + r"\b"
-    r"|\b(?P<h2>\d{1,2})(?::(?P<m2>\d{2})|h(?P<m3>\d{2})?|\s+horas?)"
-    + _PERIODO.replace("(manha", "(?P<p2>manha") + r"\b"
-    r"|\b(?:ao\s+)?(?P<meio>meio[- ]dia)\b|\b(?:a\s+)?(?P<zero>meia[- ]noite)\b"
+    r"(?<!\bpara )(?<!\bpra )(?<! e )\b(?:as\s+)?(?P<falta>cinco|dez|quinze|vinte|5|10|15|20)(?:\s+minutos)?\s+(?:(?:para\s+as|pras|pra\s+as)|(?:para\s+a|pra)(?=\s+uma\s+d[ae]\s+(?:manha|tarde|madrugada)))\s+(?P<h5>\d{1,2}|" + _NOME_HORA + ")(?:" + _PERIODO.format("p5") + r")?\b|"
+    r"\b(?:la\s+)?(?P<antes>as|a|ao|pelas)\s+(?P<h1>\d{1,2}|" + _NOME_HORA + r")(?:(?::|h)(?P<m1>\d{2})|(?:\s*(?:horas?|h)\b)?" + _MINUTOS.format("e1") + r")?(?P<horas>\s*(?:horas?|h))?(?:\s+em\s+ponto)?"
+    + "(?:" + _PERIODO.format("p1") + r")?\b"
+    r"|\b(?P<h2>\d{1,2})(?::(?P<m2>\d{2})|h(?P<m3>\d{2})?|\s+horas?)" + _MINUTOS.format("e2") + "?(?:" + _PERIODO.format("p2") + r")?\b"
+    r"|(?<!\bdia )(?<!\bdas )(?<! e )\b(?P<h3>\d{1,2}|" + _NOME_HORA + ")" + _MINUTOS.format("e3") + "?" + _PERIODO.format("p3") + r"\b"
+    r"|(?<!\bdas )(?<! e )\b(?P<h4>sete|oito|nove|dez|onze)\s+e\s+(?P<e4>meia)\b"
+    r"|\b(?:(?:ao\s+)?(?P<meio>meio[- ]dia)|(?:a\s+)?(?P<zero>meia[- ]noite))\b" + _MINUTOS.format("e5") + "?"
 )
+# o que sobra na frase e mostra que a hora ou o dia não foi entendido por inteiro
+_FALTOU_HORA = re.compile(
+    r"\b(?:d?as|pelas|pras)\s+(?:\d{1,2}\b|" + _NOME_HORA + r")|\b(?:zero|" + _NOME_HORA + r")\s+horas?\b|\b(?!vinte)" + _NOME_HORA + r"\s+e\s+(?:meia\b|" + _NOME_NUMERO + ")"
+    r"|\bmenos\s+" + _QUANTO + r"|\ba\s+uma\s*(?:$|(?:de|para|pra|que)\b)|\b(?:ate|entre)\s{2,}"
+)
+_FALTOU_PERIODO = re.compile(r"\b(?:a|de|pela|essa|esta|nessa|nesta|(?:parte|comeco|inicio|fim|final)\s+da)\s+(?:tarde|noite|madrugada)\b")
+_FALTOU_DIA = re.compile(r"\b(?:semanas?|mes|meses|ano|dias?|tod[ao]s?|cada|feriado|natal|vespera|" + "|".join(DIAS + [m.replace("ç", "c") for m in MESES]) + r")\b")
 
 
 def _numero(t):
-    return int(t) if t.isdigit() else NUMEROS[t]
+    return int(t) if t.isdigit() else sum(_EXTENSO[p] for p in re.split(r"\s+e\s+", t))
+
+
+def _horarios(texto, n):
+    """Horários da frase. Deixa de fora o que só parece um: "as duas crianças", "a três amigos"."""
+    for m in _HORA.finditer(n):
+        h, crase = m["h1"], m["antes"] and texto[m.start("antes")] in "àÀ"
+        if h and not h.isdigit() and not (m["p1"] or m["e1"] or m["horas"]):
+            if m["antes"] in ("a", "ao") and not crase:
+                continue
+            if m["antes"] == "as" and not crase and not re.match(r"\s*(?:$|[,.;!?]|(?:de|para|pra|que|hoje|amanha|todos?)\b)", n[m.end():]):
+                continue
+        yield m
 
 
 def interpretar_quando(texto, agora):
@@ -54,15 +82,17 @@ def interpretar_quando(texto, agora):
 
     diario = bool(achar(r"\b(?:todos\s+os\s+dias|todo\s+(?:santo\s+)?dia|diariamente)\b"))
 
-    m = achar(r"\b(?:em|daqui\s+a?|dentro\s+de)\s+(?:meia\s+hora|" + _NUM + r"\s+(minutos?|min|horas?|segundos?)(\s+e\s+meia)?)\b")
+    m = achar(r"\b(?:em|daqui\s+a?|dentro\s+de)\s+(?:meia\s+hora|(" + _QUANTO + r")\s+(minutos?|min|horas?|segundos?)(?:\s+e\s+(meia|(?<=hora e )" + _QUANTO + r"|(?<=horas e )" + _QUANTO + r")(?:\s+minutos?)?)?)\b")
     if m:
         if m[1] is None:
             delta = timedelta(minutes=30)
         else:
             unidade = {"m": "minutes", "h": "hours", "s": "seconds"}[m[2][0]]
             delta = timedelta(**{unidade: _numero(m[1])})
-            if m[3]:
+            if m[3] == "meia":
                 delta += timedelta(minutes=30) if unidade == "hours" else timedelta(seconds=30)
+            elif m[3]:
+                delta += timedelta(minutes=_numero(m[3]))
         return agora + delta, diario, restante()
 
     dia, tem_dia = agora.date(), True
@@ -90,34 +120,44 @@ def interpretar_quando(texto, agora):
     else:
         tem_dia = False
 
-    horas = list(_HORA.finditer(n))
+    horas = list(_horarios(texto, n))
     if len(horas) > 1 or (not horas and not tem_dia):
         return None
-    if horas:
-        m = horas[0]
+    m, h, minuto, por_extenso, periodo = horas[0] if horas else None, 9, 0, False, None  # dia sem horário: 9h, e a resposta diz isso em voz alta
+    if m:
         cortes.append(m.span())
+        bruto = next((m[g] for g in ("m1", "m2", "m3", "e1", "e2", "e3", "e4", "e5") if m[g]), "0")
+        minuto = 30 if bruto == "meia" else _numero(bruto)
+        if minuto < 10 and minuto != 5 and bruto in _EXTENSO and "minuto" not in m[0]:
+            return None  # "entre as sete e nove" não é 7h09
         if m["meio"]:
-            h, minuto = 12, 0
+            h = 12
         elif m["zero"]:
-            h, minuto = 0, 0
+            h = 0
             if tem_dia:
                 dia += timedelta(days=1)
         else:
-            h = int(m["h1"] or m["h2"])
-            bruto = m["m1"] or m["m2"] or m["m3"] or "0"
-            minuto = 30 if bruto == "meia" else int(bruto)
-            periodo = m["p1"] or m["p2"]
+            nome, periodo = m["h1"] or m["h2"] or m["h3"] or m["h4"] or m["h5"], m["p1"] or m["p2"] or m["p3"] or m["p5"]
+            h, por_extenso = _numero(nome), not nome.isdigit()
+            if periodo == "noite" and (h < 6 or h == 12) or periodo in ("manha", "madrugada") and h > 11 or por_extenso and not periodo and h < 7:
+                return None  # "às duas" e "12 da noite" deixam dúvida
             if periodo in ("tarde", "noite") and h < 12:
                 h += 12
-        if h > 23 or minuto > 59:
+        if h > 23 or minuto > 59 or re.search(r"\b(?:5|10|15|20|25|cinco|dez|quinze|vinte)(?:\s+minutos)?\s+(?:para(?:\s+[ao]s?)?|pr[ao]s?)\s+$", n[:m.start()]):  # "vinte e cinco para as oito", "dez pro meio-dia"
             return None
-    else:
-        h, minuto = 9, 0  # dia sem horário: 9h, e a resposta diz isso em voz alta
+        if m["falta"]:  # "quinze para as oito"
+            h, minuto = divmod(h * 60 - _numero(m["falta"]), 60)
+    achar(r"\b(?:de|pela)\s+manha\b")
+    sobra = sem_acento("".join(" " if any(a <= i < b for a, b in cortes) else c for i, c in enumerate(texto)))
+    if (por_extenso or not periodo and h < 12 and not (m and m["zero"])) and _FALTOU_PERIODO.search(sobra):
+        return None  # "amanhã à noite às 8"
+    if (not m or por_extenso) and _FALTOU_HORA.search(sobra) or por_extenso and _FALTOU_DIA.search(sobra):
+        return None  # na dúvida, quem entende é a IA: nunca marcar a hora errada
 
     quando = datetime(dia.year, dia.month, dia.day, h, minuto)
     if quando <= agora:
-        if tem_dia and not diario:
-            return None
+        if (tem_dia or por_extenso and not periodo) and not diario:
+            return None  # "às oito", dito às três da tarde, pode ser hoje à noite
         quando += timedelta(days=1)
     return quando, diario, restante()
 

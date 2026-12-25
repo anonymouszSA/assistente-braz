@@ -10,11 +10,10 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from anthropic import beta_tool
-
 import acoes
 import dados
 import parada
+from ferramentas import beta_tool
 
 ESPERA = 180  # segundos aguardando o clique; depois disso, a ação é negada
 EXECUTAVEIS = {".exe", ".bat", ".cmd", ".com", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msi",

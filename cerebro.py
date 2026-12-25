@@ -5,17 +5,13 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-
-import anthropic
-import openai
-from openai.types.chat import ChatCompletionMessage
-from anthropic import beta_tool
 
 import acoes
 import comandos
@@ -26,6 +22,9 @@ import extras
 import ia_local
 import parada
 import servicos
+from ferramentas import Depois, beta_tool, para_claude
+
+anthropic, openai = Depois("anthropic"), Depois("openai")
 
 PROVEDORES = {
     "claude": {
@@ -65,6 +64,7 @@ PROVEDORES = {
 GRATIS = [("gemini", "gemini-helium"), ("groq", "openai/gpt-oss-120b")]  # na ordem em que o automático tenta
 PREFIXOS = (("sk-ant-", "claude"), ("gsk_", "groq"), ("AIza", "gemini"), ("sk-", "openai"))
 _locais = (0.0, {})
+NOSSOS = ("kon", "braz")
 OLLAMA = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama app.exe"
 _abrindo = threading.Lock()
 
@@ -73,13 +73,19 @@ def dona_da_chave(chave):
     return next((p for prefixo, p in PREFIXOS if chave.startswith(prefixo)), None)
 
 
+def _preferencia(nome):
+    """Primeiro os ajustados para o Kon: "kon" é o Qwen3.5 4B, mais leve e certeiro; "braz", o Qwen3 8B que veio antes."""
+    base = nome.partition(":")[0]
+    return NOSSOS.index(base) if base in NOSSOS else len(NOSSOS)
+
+
 def modelos_locais():
     """Modelos instalados no Ollama deste PC. Guarda a resposta por alguns segundos."""
     global _locais
     if time.time() - _locais[0] > (8 if _locais[1] or not ia_local.embutida() else 1):
         try:
             with urllib.request.urlopen(PROVEDORES["local"]["endereco"] + "/models", timeout=3 if ia_local.embutida() else 0.6) as r:
-                nomes = sorted((m["id"] for m in json.load(r)["data"]), key=lambda n: n.partition(":")[0] != "braz")  # o ajustado para o Kon vem primeiro
+                nomes = sorted((m["id"] for m in json.load(r)["data"]), key=_preferencia)
                 achados = {"local:" + n: n for n in nomes}
         except (OSError, ValueError, KeyError, TypeError):
             achados = {}
@@ -416,7 +422,7 @@ def mostrar_clima(cidade: str = "", amanha: bool = False) -> str:
     """Mostra o clima e a previsão das próximas horas.
 
     Args:
-        cidade: Nome da cidade; vazio usa a cidade da pessoa.
+        cidade: Só se a pessoa disser uma cidade; senão deixe vazio, que usa a da pessoa.
         amanha: Verdadeiro para a previsão de amanhã.
     """
     c = servicos.clima(cidade or None, amanha)
@@ -458,7 +464,7 @@ def criar_tarefa(texto: str) -> str:
 
 @beta_tool
 def listar_tarefas() -> str:
-    """Lista as tarefas pendentes com seus ids."""
+    """Lista as tarefas pendentes com seus ids. Use quando a pessoa perguntar o que tem para fazer."""
     servicos.mostrar("tarefas")
     return "\n".join(f"{t['id']} | {t['texto']}" for t in comandos.pendentes()) or "Nenhuma tarefa pendente."
 
@@ -478,7 +484,7 @@ def criar_timer(segundos: int, texto: str = "") -> str:
     """Inicia uma contagem regressiva.
 
     Args:
-        segundos: Duração, de 1 a 86400.
+        segundos: Duração, de 1 a 86400. Um minuto são 60, uma hora são 3600, uma hora e meia são 5400.
         texto: Para que serve, se a pessoa disse.
     """
     if not 1 <= segundos <= 86400:
@@ -840,6 +846,20 @@ def _so_noticias(pergunta):
         return f"Separei {len(lista)} notícias."
 
 
+# Depois de alguns pedidos de notícias, a IA do PC copia a própria frase da conversa, ou inventa manchetes, sem buscar nada.
+_DISSE_NOTICIAS = re.compile(r"\W*(?:(?:claro|certo|pronto|ok|beleza)\W+)?(?:separei|aqui (?:estão|vão|tem)|(?:estou|vou) (?:te )?(?:lendo|buscando|mostrando|ler|buscar|mostrar))\b.{0,40}\bnot[ií]cias\b", re.I)
+_TEXTO_DA_PESSOA = re.compile(r"\b(?:traduz|escrev|redij|respond|mensage|e-?mail|texto|recado|quant[ao]s)", re.I)  # "escreve que separei as notícias" não pede notícias
+
+
+def _so_disse_noticias(resposta, pergunta):
+    return bool(_DISSE_NOTICIAS.match(resposta)) and not _noticias_na_tela() and not _TEXTO_DA_PESSOA.search(pergunta.partition("]\n")[2])
+
+
+def _buscar_as_que_disse(pergunta, disponiveis):
+    saida, _ = _executar("mostrar_noticias", "{}", disponiveis)
+    return _so_noticias(pergunta) or ("Não consegui buscar as notícias agora." if saida.startswith("Erro:") else f"Separei {len(_noticias_na_tela())} notícias.")
+
+
 def _perguntar_claude(cliente, modelo, instrucoes, historico, pergunta, anexos, pesquisa, ferramentas, esforco, passos):
     ferramentas = list(ferramentas)
     if pesquisa:
@@ -855,7 +875,7 @@ def _perguntar_claude(cliente, modelo, instrucoes, historico, pergunta, anexos, 
         system=instrucoes,
         messages=historico + [{"role": "user", "content": [_bloco_anexo(a) for a in anexos]
                                + [{"type": "text", "text": pergunta}]}],
-        tools=ferramentas,
+        tools=para_claude(ferramentas),
         output_config={"effort": esforco},
         max_iterations=passos,
         **extras,
@@ -934,7 +954,59 @@ def _formato_compativel(ferramentas):
     return [{"type": "function", "function": {"name": f.name, "description": f.description, "parameters": f.input_schema}} for f in ferramentas]
 
 
-def _escrever_ao_vivo(cliente, opcoes):
+# medido com o Qwen3.5 4B: com o sorteio padrão dele (temperatura 1) acerta 41 de 44 pedidos; com este, 44 de 44, e escreve melhor
+FIRMEZA = {"temperature": 0.3, "top_p": 0.8, "presence_penalty": 0}
+
+
+_DIAS = re.compile(r"\b(" + "|".join(comandos.DIAS) + r")\b")
+# "a quarta e a quinta série", "a segunda guerra", "a terça parte": aqui é ordem, não dia. Com as datas à vista, a IA respondia sobre quarta-feira e quinta-feira
+_ORDEM = re.compile(r"\b(?:a|as|da|das|na|nas|uma?|minha|sua|pela)\s+(?:(?:segunda|terca|quarta|quinta|sexta)\s+e\s+a\s+)?(?:segunda|terca|quarta|quinta|sexta)\s+"
+                    r"(?!(?:as?|ao|de|d[ao]|e|em|n[ao]|que|feira|eu|a gente|tenho|temos|tem|vou|vai|preciso|quero|me|meio|minha|meu|pra|para|por|pela|se|com|sem|sobre|ate)\b|\w+[aei]r\b)[a-z]\w*")
+_FALA_DE_DIA = re.compile(r"\bas \d|\d ?(?:h|:\d)|\b(?:lembr|avis|esquec|agend|cancel|despert|chov|chuv|clima\b|previs|frio\b|calor\b|que vem\b)")
+
+
+def _dias_citados(texto):
+    return set(_DIAS.findall(_ORDEM.sub(" ", comandos.sem_acento(texto))))
+
+
+def _com_datas(pergunta, hoje):
+    """Modelos pequenos erram a conta de "segunda às 9": marcavam o dia certo em 4 de 16 pedidos; com as datas escritas depois do pedido, em 15 de 16."""
+    texto = pergunta.partition("]\n")[2]
+    n = comandos.sem_acento(texto)
+    if not (_dias_citados(texto) or re.search(r"\bsemana\b", n) or _DIAS.search(n) and _FALA_DE_DIA.search(n)):
+        return pergunta
+    dias = (hoje + timedelta(days=n) for n in range(1, 8))
+    return f"{pergunta}\n[Datas: " + ", ".join(f"{comandos.NOMES_DIAS[d.weekday()]} é {d:%Y-%m-%d}" for d in dias) + "]"
+
+
+def _acertar_dia(argumentos, pergunta, agora):
+    """A IA do PC às vezes marca "sexta" no sábado, ou "quarta às 15h" para hoje. Se o pedido cita um só dia da semana, vale o que a pessoa disse."""
+    texto = comandos.sem_acento(pergunta.partition("]\n")[2].partition("\n[Datas: ")[0])
+    citados = _dias_citados(texto)
+    if len(citados) != 1 or re.search(r"\b(?:hoje|amanha|antes|vespera|depois|daqui|dia \d|em \S+ (?:min|hora))", texto):
+        return argumentos
+    try:
+        campos = json.loads(argumentos)
+        quando = datetime.fromisoformat(campos["quando"]).replace(tzinfo=None)
+    except (ValueError, KeyError, TypeError):
+        return argumentos  # a própria ferramenta explica o erro
+    dia = citados.pop()
+    desvio = (quando.weekday() - comandos.DIAS.index(dia) + 3) % 7 - 3
+    outra_semana = quando.date() == agora.date() and (quando <= agora or re.search(r"\b(?:que vem|proxim[ao])\b", texto))
+    if campos.get("todo_dia") or not desvio and not outra_semana:
+        return argumentos
+    if desvio and re.search(rf"\b{dia}(?:[- ]feira)?(?: que vem)?,? (?:as?|ao|pelas) (?:\d|mei[ao]|{comandos._NOME_HORA})", texto):
+        quando = datetime.combine(agora + timedelta(days=(comandos.DIAS.index(dia) - agora.weekday()) % 7 or 7), quando.time())
+    elif not desvio or abs(desvio) == 1 and quando.date() != agora.date():
+        quando -= timedelta(days=desvio)
+    else:
+        return argumentos  # "me avisa às 18h da prova de sexta" pode ser hoje mesmo
+    if quando.date() <= agora.date():
+        quando += timedelta(days=7)  # "sexta", dito numa sexta, é a outra: igual a comandos.interpretar_quando
+    return json.dumps({**campos, "quando": quando.isoformat(timespec="minutes")}, ensure_ascii=False)
+
+
+def _escrever_ao_vivo(cliente, opcoes, pergunta=""):
     """Recebe a resposta aos poucos e vai publicando o texto, para a voz começar na primeira frase."""
     texto, chamadas, fim = "", {}, None
     with cliente.chat.completions.create(**opcoes, stream=True) as pedacos:
@@ -946,13 +1018,15 @@ def _escrever_ao_vivo(cliente, opcoes):
             fim = c.finish_reason or fim
             if c.delta.content:
                 texto += c.delta.content
-                if not _noticias_na_tela():
+                if not _noticias_na_tela() and not _so_disse_noticias(texto, pergunta):  # as notícias abrem direto nos cartões, sem frase antes
                     parada.publicar(texto.lstrip())
             for t in c.delta.tool_calls or []:
                 junta = chamadas.setdefault(t.index, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
                 junta["id"] = t.id or junta["id"]
                 junta["function"]["name"] += t.function.name or ""
                 junta["function"]["arguments"] += t.function.arguments or ""
+    from openai.types.chat import ChatCompletionMessage
+
     mensagem = ChatCompletionMessage.model_validate({"role": "assistant", "content": texto, **({"tool_calls": list(chamadas.values())} if chamadas else {})})
     return SimpleNamespace(finish_reason=fim, message=mensagem)
 
@@ -965,6 +1039,7 @@ def _perguntar_compativel(cliente, provedor, modelo, instrucoes, historico, perg
             raise ValueError("O Groq não vê imagens. Conecte também o Gemini, que é grátis.")
     if provedor == "local":
         disponiveis, historico = _para_a_ia_do_pc(disponiveis), historico[-4 if ia_local.sem_placa else -10:]
+        pergunta = _com_datas(pergunta, datetime.now())
         if any(a["tipo"].startswith("image/") for a in anexos):
             raise ValueError("A IA do PC não vê imagens. Para isso, conecte o Gemini, que é grátis.")
     conteudo = [_bloco_anexo_compativel(a) for a in anexos] + [{"type": "text", "text": pergunta}]
@@ -974,18 +1049,21 @@ def _perguntar_compativel(cliente, provedor, modelo, instrucoes, historico, perg
     opcoes["reasoning_effort"] = "none" if provedor == "local" else "low"  # no PC, pensar antes de falar demora demais
     global _ultimo_uso
     if provedor == "local":
+        opcoes.update(FIRMEZA)
         _ultimo_uso = time.time()
     cobrar = provedor == "local" and disponiveis and _ACAO.search(pergunta)
     cobrado = False
     for _ in range(passos):
         opcoes.update(model=modelo, messages=mensagens, max_completion_tokens=1500 if provedor in ("groq", "local") else 8000)
         if provedor == "local" and not cobrar and not cobrado and parada.ao_vivo():
-            escolhida = _escrever_ao_vivo(cliente, opcoes)
+            escolhida = _escrever_ao_vivo(cliente, opcoes, pergunta)
         else:
             escolhida = cliente.chat.completions.create(**opcoes).choices[0]
         m, resposta = escolhida.message, (escolhida.message.content or "").strip()
         if escolhida.finish_reason == "content_filter":
             return RECUSA
+        if not m.tool_calls and provedor == "local" and not feitas and _so_disse_noticias(resposta, pergunta) and any(f.name == "mostrar_noticias" for f in disponiveis):
+            return _buscar_as_que_disse(pergunta, disponiveis)
         if not m.tool_calls and cobrar and resposta:
             cobrar = False
             # medido com o Qwen3 4B: com todas as ferramentas ele age em 1 de 6 pedidos; só com as do dia a dia e sem histórico, em 6 de 6
@@ -1002,6 +1080,9 @@ def _perguntar_compativel(cliente, provedor, modelo, instrucoes, historico, perg
             cobrado = False
         if not m.tool_calls:
             return resposta + CORTADA if escolhida.finish_reason == "length" and resposta else resposta or INCOMPLETA
+        for c in m.tool_calls:
+            if provedor == "local" and c.function.name == "criar_lembrete":  # antes de guardar a mensagem: senão ela responde com o dia que tinha errado
+                c.function.arguments = _acertar_dia(c.function.arguments, pergunta, datetime.now())
         mensagens.append(m.model_dump(exclude_none=True))  # mantém campos extras, como a assinatura de raciocínio do Gemini
         for c in m.tool_calls:
             saida, figuras = _executar(c.function.name, c.function.arguments, disponiveis)
@@ -1067,7 +1148,8 @@ def lembrar_anexos(conversa_id, anexos):
 
 def explicar_erro(e):
     def erro(nome):
-        return isinstance(e, (getattr(anthropic, nome), getattr(openai, nome)))
+        # um erro de uma biblioteca só existe se ela já foi carregada por inteiro
+        return isinstance(e, tuple(getattr(sys.modules[b], nome, ()) for b in ("anthropic", "openai") if b in sys.modules))
 
     ia = PROVEDORES[escolha()[0]]
     if isinstance(e, SemAcesso):

@@ -4,6 +4,8 @@ import io
 import json
 import math
 import os
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -22,6 +24,7 @@ import computador
 import conexoes
 import dados
 import extras
+import ferramentas
 import ia_local
 import janela
 import parada
@@ -57,6 +60,28 @@ class Quando(unittest.TestCase):
             ("me lembre do aluguel dia 5 às 8:15", "2027-01-05T08:15", "aluguel"),
             ("coloque um lembrete de esticar em dez minutos", "2026-12-22T15:10", "esticar"),
             ("me lembre de alongar em meia hora", "2026-12-22T15:30", "alongar"),
+            # hora por extenso, sem precisar da IA
+            ("me lembra amanhã às oito da manhã de tomar o remédio", "2026-12-23T08:00", "tomar o remédio"),
+            ("me lembra amanhã às oito de sair", "2026-12-23T08:00", "sair"),
+            ("me lembra amanhã de manhã às oito de sair", "2026-12-23T08:00", "sair"),
+            ("me lembra de sair amanhã às oito e meia da noite", "2026-12-23T20:30", "sair"),
+            ("me lembra amanhã oito e quinze da noite de sair", "2026-12-23T20:15", "sair"),
+            ("me lembra amanhã às 8 e quinze de sair", "2026-12-23T08:15", "sair"),
+            ("me lembra sexta à uma e meia da tarde do banco", "2026-12-25T13:30", "banco"),
+            ("me lembra amanhã às dezoito horas do jogo", "2026-12-23T18:00", "jogo"),
+            ("me lembra amanhã às vinte e duas e quarenta e cinco do jogo", "2026-12-23T22:45", "jogo"),
+            ("me lembra amanhã quinze pras oito de sair", "2026-12-23T07:45", "sair"),
+            ("me lembra amanhã às dez para as oito da noite de sair", "2026-12-23T19:50", "sair"),
+            ("me lembra amanhã 15 para as 8 de sair", "2026-12-23T07:45", "sair"),
+            ("me lembra amanhã quinze pra uma da tarde de sair", "2026-12-23T12:45", "sair"),
+            ("me lembra do almoço amanhã ao meio-dia e meia", "2026-12-23T12:30", "almoço"),
+            ("me lembra à meia-noite e meia de dormir", "2026-12-23T00:30", "dormir"),
+            ("me lembra todo dia às sete da manhã de correr", "2026-12-23T07:00", "correr", True),
+            ("me avisa daqui a duas horas e quinze minutos de sair", "2026-12-22T17:15", "sair"),
+            ("me lembra em vinte e cinco minutos de sair", "2026-12-22T15:25", "sair"),
+            ("me lembra de buscar as duas crianças amanhã às 17h", "2026-12-23T17:00", "buscar as duas crianças"),
+            ("me lembra de ligar a uma amiga amanhã", "2026-12-23T09:00", "ligar a uma amiga"),
+            ("me lembra amanhã às 9 do jogo da tarde", "2026-12-23T09:00", "jogo da tarde"),
         ]:
             with self.subTest(caso[0]):
                 self.confere(*caso)
@@ -64,7 +89,11 @@ class Quando(unittest.TestCase):
     def test_ambiguo_nao_cria(self):
         dados._gravar("lembretes", [])
         for frase in ["me lembre de estudar", "me lembre do remédio às 8 da manhã e às 8 da noite",
-                      "me lembre de sair hoje às 9"]:
+                      "me lembre de sair hoje às 9", "me lembre da reunião segunda às duas e meia",
+                      "me lembra às oito de sair", "me lembra amanhã quinze pras duas de sair", "me lembra amanhã vinte e cinco para as oito de sair", "me lembra amanhã dez pro meio-dia de sair",
+                      "me lembra amanhã às doze da noite", "me lembra amanhã à noite às 8 de sair", "me lembra amanhã à noite de sair", "me lembra amanhã das oito às dez de estudar",
+                      "me lembra do remédio amanhã às 8 da manhã e às oito da noite", "me lembra amanhã de levar as duas crianças", "me lembra amanhã uma e quinze de sair",
+                      "me lembra dia 5 de março às oito da manhã de pagar", "me lembra toda segunda às oito da manhã do lixo", "me lembra entre as sete e nove da noite amanhã"]:
             self.assertIsNone(comandos.executar(frase, AGORA), frase)
         self.assertEqual(dados.ler("lembretes"), [])
 
@@ -508,6 +537,18 @@ class IaEmbutida(unittest.TestCase):
             ia_local.iniciar()
             self.assertIn("11434", ia_local.endereco())
         p.assert_not_called()
+
+    def test_conversa_ocupa_metade_da_memoria(self):
+        """O cache da conversa vai em 8 bits, e nada que a pessoa tenha configurado no Ollama dela vaza para a IA embutida."""
+        with mock.patch.object(ia_local, "embutida", return_value=True), mock.patch.object(ia_local, "modelo_pronto", return_value="leve"), mock.patch.object(ia_local, "_processo", None), \
+                mock.patch.object(ia_local.socket, "socket") as s, mock.patch.object(ia_local, "_prender"), mock.patch("subprocess.Popen") as p, \
+                mock.patch.dict(os.environ, {"OLLAMA_KV_CACHE_TYPE": "f16", "OLLAMA_CONTEXT_LENGTH": "99999"}):
+            s.return_value.__enter__.return_value.connect_ex.return_value = 1
+            p.return_value.stderr = []
+            ia_local.iniciar()
+            ambiente = p.call_args.kwargs["env"]
+        self.assertEqual((ambiente["OLLAMA_KV_CACHE_TYPE"], ambiente["OLLAMA_FLASH_ATTENTION"]), ("q8_0", "1"))
+        self.assertNotIn("OLLAMA_CONTEXT_LENGTH", ambiente)
 
 
 class Extras(unittest.TestCase):
@@ -1053,7 +1094,7 @@ class BaixarIA(unittest.TestCase):
         (p / "receitas/leve/blobs").mkdir()
         (p / "receitas/leve/blobs/config").write_text("{}")
         (p / "ollama.exe").write_text("")
-        modelos = {"leve": {"nome": "Leve", "tamanho": len(self.dado), "soma": soma}, "completa": {"nome": "Completa", "tamanho": 5, "soma": "b" * 64}}
+        modelos = {"leve": {"nome": "Leve", "origem": "qwen3.5", "tamanho": len(self.dado), "soma": soma}, "completa": {"nome": "Completa", "origem": "qwen3", "tamanho": 5, "soma": "b" * 64}}
         self.ps = [mock.patch.multiple(ia_local, PASTA=p, PROGRAMA=p / "ollama.exe", BLOBS=p / "modelos/blobs", MANIFESTO=p / "modelos" / rel, MODELOS=modelos, iniciar=mock.DEFAULT, parar=mock.DEFAULT)]
         for q in self.ps:
             q.start()
@@ -1071,6 +1112,7 @@ class BaixarIA(unittest.TestCase):
         with mock.patch("urllib.request.urlopen", return_value=Resposta(self.dado[100:], 206)) as u:
             ia_local._baixar("leve")
         self.assertEqual(u.call_args.args[0].get_header("Range"), "bytes=100-")
+        self.assertIn("/library/qwen3.5/blobs/", u.call_args.args[0].full_url)
         self.assertEqual(ia_local.modelo_pronto(), "leve")
         self.assertTrue((ia_local.BLOBS / "config").exists())
         self.assertFalse(parcial.exists())
@@ -1083,6 +1125,31 @@ class BaixarIA(unittest.TestCase):
             ia_local._baixar("leve")
         self.assertEqual(ia_local.modelo_pronto(), "")
         self.assertIn("baixando", ia_local.recado())
+
+    def test_antiga_continua_valendo_e_troca_pela_nova(self):
+        ia_local.BLOBS.mkdir(parents=True)
+        ia_local.MANIFESTO.parent.mkdir(parents=True)
+        ia_local.MANIFESTO.write_text("b" * 64)
+        ia_local._blob("completa").write_bytes(b"velha")
+        self.assertEqual(ia_local.modelo_pronto(), "completa")
+        with mock.patch("urllib.request.urlopen", return_value=Resposta(self.dado)):
+            ia_local._baixar("leve")
+        self.assertEqual(ia_local.modelo_pronto(), "leve")
+        self.assertFalse(ia_local._blob("completa").exists())  # devolve o espaço no disco
+
+    def test_a_certa_para_cada_pc(self):
+        for gb, qual in ((8, "completa"), (6, "completa"), (4, "leve"), (0, "leve")):
+            with mock.patch.object(ia_local, "_placa_gb", return_value=gb), mock.patch.object(ia_local, "_indicado", ""):
+                self.assertEqual(ia_local.indicado(), qual)
+
+    def test_sem_receita_nem_comeca_a_baixar(self):
+        with mock.patch("urllib.request.urlopen") as u, self.assertRaisesRegex(ValueError, "receita"):
+            ia_local._baixar("completa")
+        (ia_local.PASTA / "receitas/leve" / ia_local.MANIFESTO.relative_to(ia_local.PASTA / "modelos")).write_text("receita de outro modelo")
+        with mock.patch("urllib.request.urlopen") as v, self.assertRaisesRegex(ValueError, "receita"):
+            ia_local._baixar("leve")
+        u.assert_not_called()
+        v.assert_not_called()
 
 
 class Atualizar(unittest.TestCase):
@@ -1293,6 +1360,94 @@ class Rapidez(unittest.TestCase):
                 self.assertEqual(servicos.cartao()["tipo"], "noticias")
             self.assertEqual((r, falas, c.chat.completions.create.call_count), (resposta, [], voltas), pergunta)
         servicos.novo_pedido()
+
+    def test_dia_da_semana_trocado_pela_ia(self):
+        agora = datetime(2026, 12, 25, 14, 0)  # sexta-feira
+        for texto, veio, fica in (
+                ("cria um aviso pra sexta às 18h, futebol", "2027-01-02T18:00", "2027-01-01T18:00"), ("cria um aviso pra sexta às 18h, futebol", "2026-12-26T18:00", "2027-01-01T18:00"),
+                ("cria um aviso sexta que vem às 18h", "2026-12-26T18:00", "2027-01-01T18:00"), ("sexta às 9h me lembra do dentista", "2026-12-26T09:00", "2027-01-01T09:00"),
+                ("sexta que vem às 18h me lembra do futebol", "2026-12-25T18:00", "2027-01-01T18:00"), ("sexta às 9h me lembra do dentista", "2026-12-25T09:00", "2027-01-01T09:00"),
+                ("quarta às 15h me lembra do dentista", "2026-12-25T15:00", "2026-12-30T15:00"), ("põe um aviso na quinta sobre o banco", "2026-12-30T09:00", "2026-12-31T09:00"),
+                # aqui a IA pode estar certa: nada muda
+                ("sexta às 18h me lembra do futebol", "2026-12-25T18:00", "2026-12-25T18:00"),
+                ("quarta às 15h me lembra do dentista", "2026-12-30T15:00", "2026-12-30T15:00"), ("me avisa daqui a uma hora que quarta às 9 tem prova", "2026-12-25T15:00", "2026-12-25T15:00"), ("me avisa às 18h da prova de quarta", "2026-12-25T18:00", "2026-12-25T18:00"),
+                ("um dia antes da prova de quarta me avisa às 18h", "2026-12-29T18:00", "2026-12-29T18:00"), ("amanhã às 9 me lembra da prova de segunda", "2026-12-26T09:00", "2026-12-26T09:00"),
+                ("não me deixa esquecer da quinta parcela às 10h", "2026-12-30T10:00", "2026-12-30T10:00"), ("segunda ou terça às 9 me lembra", "2026-12-30T09:00", "2026-12-30T09:00")):
+            pedido = cerebro._com_datas("[Agora: sexta-feira, 2026-12-25 14:00]\n" + texto, agora)
+            self.assertEqual(json.loads(cerebro._acertar_dia(json.dumps({"texto": "x", "quando": veio}), pedido, agora)), {"texto": "x", "quando": fica}, texto)
+        self.assertEqual(cerebro._acertar_dia('{"quando": "sexta"}', "[Agora]\nme lembra sexta", agora), '{"quando": "sexta"}')
+
+    def test_disse_que_separou_noticias_sem_buscar(self):
+        """A IA do PC copia "Separei 5 notícias" da conversa: aí o Kon busca, em vez de só falar."""
+        lista = [{"titulo": "A", "resumo": "B"}] * 5
+        for provedor, busca, resposta in (("local", {"return_value": lista}, "Separei 5 notícias."), ("local", {"side_effect": OSError("sem internet")}, "Não consegui buscar as notícias agora."), ("gemini", {"return_value": lista}, "Separei as principais notícias do momento.")):
+            c = mock.Mock()
+            c.chat.completions.create.return_value.choices = [mock.Mock(finish_reason="stop", message=mock.Mock(content="Separei as principais notícias do momento.", tool_calls=None))]
+            servicos.novo_pedido()
+            with mock.patch.object(servicos, "noticias", **busca):
+                r = cerebro._perguntar_compativel(c, provedor, "kon", "", [], "[Agora: quinta, 2026-12-24 10:00]\nme atualiza do noticiário", [], cerebro.FERRAMENTAS, 5, [])
+            self.assertEqual((r, bool(servicos.cartao())), (resposta, resposta == "Separei 5 notícias."))
+        # quando o texto é da própria pessoa, ou outra ferramenta já resolveu o pedido, fica a resposta da IA
+        for pedido, fala, feitas, busca in (("escreve que separei as notícias da viagem", "Separei as notícias da viagem.", [], False), ("avisa a Ana das notícias", "Separei as notícias para a Ana.", ["preparar_whatsapp: pronta"], False),
+                                            ("como se escreve notícia?", "Uma notícia boa diz: aqui estão as notícias.", [], False), ("abre o noticiário", "Claro! Aqui estão as principais notícias.", [], True), ("mostra o jornal", "Estou lendo as notícias do dia.", [], True)):
+            c = mock.Mock()
+            c.chat.completions.create.return_value.choices = [mock.Mock(finish_reason="stop", message=mock.Mock(content=fala, tool_calls=None))]
+            servicos.novo_pedido()
+            with mock.patch.object(servicos, "noticias", return_value=lista):
+                r = cerebro._perguntar_compativel(c, "local", "kon", "", [], "[Agora: quinta, 2026-12-24 10:00]\n" + pedido, [], cerebro.FERRAMENTAS, 5, feitas)
+            self.assertEqual((r, bool(servicos.cartao())), ("Separei 5 notícias.", True) if busca else (fala, False), pedido)
+        servicos.novo_pedido()
+
+    def test_frase_das_noticias_nao_e_falada_antes_dos_cartoes(self):
+        for pedido, fala, publica in (("me atualiza", "Aqui estão as principais notícias do momento: a primeira é. ", False), ("escreve um texto", "Aqui estão as notícias. ", True), ("oi", "Oi! Tudo bem? ", True)):
+            partes, publicado = [mock.Mock(choices=[mock.Mock(finish_reason=None, delta=mock.Mock(content=p + " ", tool_calls=None))]) for p in fala.split()], []
+            c = mock.MagicMock()
+            c.chat.completions.create.return_value.__enter__.return_value = partes
+            servicos.novo_pedido()
+            with mock.patch.object(parada, "publicar", publicado.append):
+                cerebro._escrever_ao_vivo(c, {}, "[Agora: quinta, 2026-12-24 10:00]\n" + pedido)
+            self.assertEqual(any("notícias" in p or "bem?" in p for p in publicado), publica, pedido)
+
+    def test_abre_sem_esperar_as_bibliotecas_da_ia(self):
+        r = subprocess.run([sys.executable, "-c", "import sys, braz, cerebro; print(sorted({'anthropic', 'openai'} & set(sys.modules)))"], capture_output=True, text=True, cwd=Path(__file__).parent)
+        self.assertEqual(r.stdout.strip(), "[]", r.stderr)
+
+    def test_ferramentas_iguais_as_da_biblioteca_do_claude(self):
+        """O que a IA recebe não pode mudar em nada, nem na ordem: é isso que ela reaproveita."""
+        from anthropic import beta_tool as da_biblioteca
+
+        todas = [f for m in (cerebro, computador) for f in vars(m).values() if isinstance(f, ferramentas.Ferramenta)]
+        self.assertGreaterEqual(len(todas), 40)
+        for f in todas:
+            r = da_biblioteca(f.func)
+            self.assertEqual(json.dumps([f.name, f.description, f.input_schema]), json.dumps([r.name, r.description, r.input_schema]))
+        prontas = cerebro.para_claude([*todas, {"type": "web_search"}])
+        self.assertEqual([type(p) for p in prontas], [type(da_biblioteca(todas[0].func))] * len(todas) + [dict])
+
+    def test_escondido_nao_anima(self):
+        """Uma animação sem fim em um cartão escondido gasta o processador o dia inteiro."""
+        css = (Path(__file__).parent / "web" / "estilo.css").read_text(encoding="utf-8")
+        self.assertIn(".v:not(.on) *,.v:not(.on) ::before,.v:not(.on) ::after{animation:none!important}", css)
+
+    def test_qual_ia_do_pc_vem_primeiro(self):
+        self.assertEqual(sorted(["qwen3:8b", "braz:latest", "bonsai-2:9b", "kon:latest"], key=cerebro._preferencia), ["kon:latest", "braz:latest", "qwen3:8b", "bonsai-2:9b"])
+
+    def test_datas_a_vista_e_menos_sorteio(self):
+        pedido = "[Agora: sexta-feira, 2026-12-25 10:00]\nme lembra segunda às 9"
+        com = cerebro._com_datas(pedido, datetime(2026, 12, 25))
+        self.assertTrue(com.startswith(pedido + "\n[Datas: sábado é 2026-12-26, "))
+        self.assertIn("segunda-feira é 2026-12-28", com)
+        self.assertEqual(cerebro._com_datas("[Agora: sexta-feira, 2026-12-25 10:00]\noi", datetime(2026, 12, 25)), "[Agora: sexta-feira, 2026-12-25 10:00]\noi")  # o dia do cabeçalho não conta
+        for texto, quer in (("qual a diferença entre a quarta e a quinta série?", False), ("o que foi a segunda guerra?", False), ("me lembra quinta de pagar a luz", True), ("na segunda às 9 tenho dentista", True), ("vai chover na terça?", True),
+                            ("anota o churrasco de domingo", True), ("quanto tempo durou a segunda guerra?", False), ("quanto é a terça parte de 90?", False), ("tenho médico na quinta às oito, cria um aviso", True),
+                            ("cria um compromisso na quarta às onze", True), ("o que eu tenho na quinta?", True), ("segunda preciso ir ao banco", True), ("a reunião ficou pra sexta", True)):
+            self.assertEqual("[Datas:" in cerebro._com_datas("[Agora: sexta-feira, 2026-12-25 10:00]\n" + texto, datetime(2026, 12, 25)), quer, texto)
+        for provedor, tem in (("local", True), ("gemini", False)):
+            c = mock.Mock()
+            c.chat.completions.create.return_value.choices = [mock.Mock(finish_reason="stop", message=mock.Mock(content="Oi", tool_calls=None))]
+            cerebro._perguntar_compativel(c, provedor, "m", "", [], pedido, [], cerebro.FERRAMENTAS, 1, [])
+            k = c.chat.completions.create.call_args.kwargs
+            self.assertEqual(("[Datas:" in k["messages"][-1]["content"], k.get("temperature") == 0.3), (tem, tem))
 
 
 if __name__ == "__main__":

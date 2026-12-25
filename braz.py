@@ -502,6 +502,15 @@ def vigiar_ia():
     cerebro.vigiar_ia()
 
 
+def adiantar_ia():
+    """Depois que a ilha aparece, carrega a biblioteca da IA em uso: a primeira pergunta não espera por isso."""
+    import cerebro
+
+    _janela_pronta.wait(60)
+    time.sleep(2)
+    __import__("anthropic" if cerebro.escolha()[0] == "claude" else "openai")
+
+
 def aquecer(_):
     import cerebro
 
@@ -682,7 +691,9 @@ def abrir_janela():
             subprocess.Popen([str(edge), f"--app={ENDERECO}/?j={_codigo}", f"--user-data-dir={perfil}", "--no-first-run",
                               "--window-position=0,-2000", "--autoplay-policy=no-user-gesture-required",
                               "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows",
-                              "--disable-renderer-backgrounding"])
+                              "--disable-renderer-backgrounding",
+                              # processos que o Edge deixa prontos para um navegador comum e que a ilha nunca usa
+                              "--disable-features=SpareRendererForSitePerProcess,msEntityExtraction,msEntityExtractionProactive"])
             janela.preparar(f"Assistente Kon {_codigo}")
             _janela_pronta.set()
             time.sleep(3)
@@ -735,7 +746,7 @@ def main():
     threading.Thread(target=vigiar_ia, daemon=True).start()
     threading.Thread(target=atualizar.vigiar, args=(avisar_versao,), daemon=True).start()
     threading.Thread(target=vigiar_lembretes, daemon=True).start()
-    threading.Thread(target=__import__, args=("cerebro",), daemon=True).start()  # adianta a carga
+    threading.Thread(target=adiantar_ia, daemon=True).start()
     if conexoes.tem_pin():
         conexoes.trancar()  # abre sempre trancado
     threading.Thread(target=conexoes.vigiar_telegram, args=(pelo_celular,), daemon=True).start()

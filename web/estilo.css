@@ -14,25 +14,26 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .suave{color:var(--suave)}
 .rosto{--l:26px;width:var(--l);height:calc(var(--l)*.731);display:inline-block;position:relative;flex:none}
 .rosto svg{position:absolute;left:-15.4%;top:-73.7%;width:130.8%;height:184.2%;overflow:visible;pointer-events:none}
-.olhos{transform-origin:30px 37px;transform-box:view-box}.e-repouso .olhos,.e-ouvindo .olhos{animation:pisca 4.6s infinite}
+.olhos{transform-origin:30px 37px;transform-box:view-box}
 .boca{transform-origin:30px 47.7px;animation:boca .32s infinite alternate}@keyframes boca{from{transform:scaleY(.5)}to{transform:scaleY(1.8)}}
-.zzz{animation:zzz 2.4s infinite}@keyframes zzz{0%{opacity:0;transform:translateY(5px)}50%{opacity:1}100%{opacity:0;transform:translateY(-4px)}}
+.roncando .zzz{animation:zzz 2.4s}@keyframes zzz{0%{opacity:0;transform:translateY(5px)}50%{opacity:1}100%{opacity:0;transform:translateY(-4px)}}
 .lagrima{animation:lagrima 1.1s infinite}@keyframes lagrima{to{transform:translateY(8px);opacity:0}}
 .e-rindo svg,.e-conseguiu svg{animation:pula .38s 5 alternate}@keyframes pula{to{transform:translateY(-6%)}}
 .e-bravo svg{animation:treme .11s 12 alternate}@keyframes treme{from{transform:translateX(-3%)}to{transform:translateX(3%)}}
 .e-tonto svg{animation:tonto 1s infinite alternate ease-in-out}@keyframes tonto{from{transform:rotate(-7deg)}to{transform:rotate(7deg)}}
-.semPiscar .olhos,.semAnimar .rosto *{animation:none!important}.semAnimar .rosto svg{animation:none!important}
+.semAnimar .rosto *{animation:none!important}.semAnimar .rosto svg{animation:none!important}
 [data-tam=P] .fila .rosto{--l:22px}[data-tam=M] .fila .rosto{--l:27px}[data-tam=G] .fila .rosto{--l:30px}
 #vRepouso .rosto,#vMini .rosto,#vFala .rosto{cursor:grab;touch-action:none;top:1px}.chapeu #ilha .fila .rosto{top:calc(var(--l)*.23)}
 #solto{--l:84px;position:absolute;left:0;top:0;z-index:9;cursor:grabbing;touch-action:none}#solto svg{animation:none!important}
 #escada i{position:absolute;background:#d98a2b;z-index:8}.fugiu #ilha .fila .rosto{visibility:hidden}
-@keyframes pisca{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.12)}}
 
 /* ---------- ilha ---------- */
 #ilha{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:var(--fundo);overflow:hidden}
 .solta #ilha,.solta #aba{transition:width .34s cubic-bezier(.3,1.25,.5,1),height .34s cubic-bezier(.3,1.25,.5,1);box-shadow:0 14px 40px #0006}
 .v{position:absolute;inset:0;opacity:0;visibility:hidden;transform:scale(.97);filter:blur(5px);transition:opacity .2s,transform .26s,filter .2s,visibility 0s .2s}
 .v.on{opacity:1;visibility:visible;transform:none;filter:none;transition-delay:.05s,.05s,.05s,0s}
+/* O que está escondido fica parado: uma animação infinita, mesmo invisível, faz o Edge redesenhar a cada quadro do monitor. */
+.v:not(.on) *,.v:not(.on) ::before,.v:not(.on) ::after{animation:none!important}
 .fila{display:flex;align-items:center;gap:11px;padding:0 12px 0 15px}
 .redondo{width:29px;height:29px;border-radius:50%;background:var(--c2);display:grid;place-items:center;color:#c9c9d1;flex:none}
 .redondo:hover{background:var(--c3);color:#fff}.redondo svg.i{width:14px;height:14px}
@@ -57,10 +58,10 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .trilho{height:4px;border-radius:4px;background:#ffffff1f;overflow:hidden}
 .trilho i{display:block;height:100%;width:0;border-radius:4px;background:var(--laranja)}
 .eq{display:flex;align-items:flex-end;gap:2.5px;height:14px;flex:none}
-.eq i{width:3px;height:100%;border-radius:2px;background:var(--verde);transform-origin:bottom;animation:eq .9s infinite alternate ease-in-out}
-.eq i:nth-child(2){animation-delay:-.4s;animation-duration:.7s}.eq i:nth-child(3){animation-delay:-.7s;animation-duration:1.1s}
-.parada .eq i{animation-play-state:paused;transform:scaleY(.3);background:var(--suave)}
-@keyframes eq{from{transform:scaleY(.25)}to{transform:scaleY(1)}}
+.eq i{width:3px;height:100%;border-radius:2px;background:var(--verde);transform-origin:bottom;transform:scaleY(.6)}
+
+.parada .eq i{transform:scaleY(.3)!important;background:var(--suave)}
+
 #vMusica{display:flex;align-items:center;gap:15px;padding:0 20px 0 15px}
 #vMusica .capa{width:62px;height:62px}
 #vMusica strong,.tocando strong{display:block;font-size:16.5px;font-weight:700}
@@ -118,11 +119,21 @@ pre{background:var(--c2);border-radius:14px;padding:12px 14px;font:13px/1.5 "Cas
 .quem .rosto{--l:42px;top:4px}
 .quem strong{font-size:16.5px;display:block;line-height:1.2}.quem small{font-size:12px;color:var(--suave);display:block}
 .nivel{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:700;color:var(--amarelo);margin-top:3px}.nivel .trilho{width:62px}.nivel .trilho i{background:var(--amarelo)}
-#menu nav{overflow:auto;flex:1;display:grid;align-content:start;gap:1px;padding:2px}
-#menu nav button,#irAjustes{display:flex;align-items:center;gap:12px;padding:6px 11px;border-radius:12px;font-weight:600;font-size:14.5px;color:#d6d6dd;width:100%}
+#menu nav{overflow:auto;flex:1;display:grid;align-content:start;gap:3px;padding:2px}
+#menu nav button,#irAjustes{display:flex;align-items:center;gap:12px;padding:8px 11px;border-radius:12px;font-weight:600;font-size:14.5px;color:#d6d6dd;width:100%}
 #menu nav button:hover,#irAjustes:hover{background:#ffffff0d}
 #menu [aria-current=page]{background:#ff7d4726!important;color:#fff}
 #menu [aria-current=page] svg{color:var(--laranja)}
+/* setores: apertou, abre para baixo */
+#menu nav :focus-visible,#irAjustes:focus-visible{outline-offset:-2px}#irAjustes{padding-left:13px}
+.setor>button>span:first-of-type{flex:1}
+.setor>button>svg:last-child{width:14px;height:14px;margin-left:-4px;color:var(--suave);stroke-width:2.2;transition:transform .2s ease}
+.setor>[aria-expanded=true]{color:#fff}.setor>[aria-expanded=true]>svg:last-child{transform:rotate(90deg)}.setor>[aria-expanded=true] .conta{display:none}
+#menu .setor>[aria-current=true]{background:#ff7d4714;color:#fff}.setor>[aria-current=true]>svg{color:var(--laranja)!important}
+.setor>div{display:grid;grid-template-rows:0fr;visibility:hidden;opacity:0;transition:grid-template-rows .2s ease,opacity .2s ease,visibility .2s}
+.setor>[aria-expanded=true]+div{grid-template-rows:1fr;visibility:visible;opacity:1}
+.setor>div>div{overflow:hidden;min-height:0;display:grid;gap:1px;margin-left:19px;padding-left:9px;border-left:1.5px solid var(--linha)}
+#menu .setor>div button{padding:6px 10px;gap:10px;font-size:14px}.setor>div svg.i{width:16px;height:16px}
 .conta{margin-left:auto;background:var(--c3);border-radius:99px;padding:1px 8px;font-size:12px;font-weight:700}
 .liga{display:flex;align-items:center;gap:12px;cursor:pointer;font-weight:600;font-size:14px}
 .liga small{display:block;font-weight:500;color:var(--suave);font-size:12.5px;line-height:1.4}

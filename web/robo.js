@@ -64,7 +64,6 @@ function pintaRobo() {
     const quer = s.dataset.exp || e, d = desenhoRobo(s.robo || robo, quer);
     if (s.desenho !== d) { s.desenho = d; s.innerHTML = d; s.className = "rosto e-" + quer + (s.classList.contains("mini") ? " mini" : ""); }
   }
-  document.body.classList.toggle("semPiscar", !robo.piscar || !robo.animar);
   document.body.classList.toggle("semAnimar", !robo.animar);
   document.body.dataset.tam = robo.tamanho;
   document.body.classList.toggle("chapeu", robo.antena || !["nenhum", "fones", "oculos"].includes(robo.acessorio)); // desce um pouco para caber
@@ -83,6 +82,21 @@ setInterval(() => {
   if (!sono && agora - mexeuEm > 300000) { sono = true; pintaRobo(); }
   if (!sono && agora - brincouEm > 40000) { brincouEm = agora; expressar(["feliz", "pensando", "rindo", "descolado"][Math.floor(Math.random() * 4)], 1800); }
 }, 5000);
+/* Animação infinita obriga o Edge a redesenhar a janela 60 vezes por segundo, mesmo sem nada se mexer.
+   Por isso piscar, roncar e as barrinhas da música são movimentos curtos, com a janela quieta entre eles. */
+function porInstante(classe, ms) { document.body.classList.add(classe); setTimeout(() => document.body.classList.remove(classe), ms); }
+/* Parado, o piscar tem poucos quadros: em um monitor de 180 Hz, a animação do Edge desenharia 50. Ouvindo ou com o painel aberto, é liso. */
+async function piscar() {
+  const olhos = todos(".v.on .e-repouso .olhos,.v.on .e-ouvindo .olhos,#solto:not([hidden]) .olhos"), passo = expAtual() === "ouvindo" || aberto ? 16 : 40, inicio = performance.now();
+  for (let p = 0; p < 1; await espera(passo), p = (performance.now() - inicio) / 280) for (const o of olhos) o.style.transform = `scaleY(${(1 - .88 * Math.sin(Math.PI * Math.max(p, .1)) ** 1.5).toFixed(2)})`;
+  for (const o of olhos) o.style.transform = "";
+}
+setInterval(() => { if (robo.animar && robo.piscar && !calmo.matches && ["repouso", "ouvindo"].includes(expAtual())) piscar(); }, 4600);
+setInterval(() => { if (robo.animar && !calmo.matches && expAtual() === "dormindo") porInstante("roncando", 2450); }, 15000);
+setInterval(() => {
+  if (calmo.matches) return;
+  for (const b of document.querySelectorAll(".v.on:not(.parada) .eq i, #tocando:not(.parada) .eq i")) if (b.offsetParent) b.style.transform = `scaleY(${(.25 + Math.random() * .75).toFixed(2)})`;
+}, 300);
 function mudarRobo(m) { robo = {...robo, ...m}; localStorage.setItem("robo", JSON.stringify(robo)); pintaRobo(); pintaOficina(); }
 
 /* ---------- página Meu Kon ---------- */

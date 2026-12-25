@@ -14,7 +14,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Instalador do Assistente Kon")]
 [assembly: AssemblyProduct("Assistente Kon")]
-[assembly: AssemblyVersion("1.4.1.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 
 /// O pacote vai no fim do próprio instalador: [programa][zip][tamanho do zip][SHA-256 do zip]["BRAZPACK"].
 class Pacote : Stream {
@@ -179,7 +179,7 @@ class Janela : Form {
         Text = "Assistente Kon"; ClientSize = new Size(500, 290); BackColor = Color.FromArgb(7, 7, 11); ForeColor = Color.White; Font = new Font("Segoe UI", 10.5f);
         FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Controls.Add(new Label { Text = tirar ? "Remover o Assistente Kon" : "Instalar o Assistente Kon", Font = new Font("Segoe UI Semibold", 18f), AutoSize = true, Location = new Point(26, 24) });
-        texto = new Label { Text = tirar ? "O aplicativo e a inteligência dele serão apagados deste computador." : "Não precisa de conta nem de chave. Ao abrir pela primeira vez, o Kon baixa sozinho a inteligência certa para este PC, de 2,5 ou 5,2 GB.", Location = new Point(30, 76), Size = new Size(440, 72), ForeColor = Color.FromArgb(190, 190, 200) };
+        texto = new Label { Text = tirar ? "O aplicativo e a inteligência dele serão apagados deste computador." : "Não precisa de conta nem de chave. Ao abrir pela primeira vez, o Kon baixa sozinho a inteligência certa para este PC, de uns 2,6 GB.", Location = new Point(30, 76), Size = new Size(440, 72), ForeColor = Color.FromArgb(190, 190, 200) };
         caixa = new CheckBox { Text = tirar ? "Apagar também minhas conversas, tarefas e chaves" : "Criar um atalho na área de trabalho", Checked = !tirar, AutoSize = true, Location = new Point(31, 156) };
         barra = new ProgressBar { Location = new Point(30, 196), Size = new Size(440, 10), Visible = false };
         ok = new Button { Text = tirar ? "Remover" : "Instalar", Location = new Point(340, 226), Size = new Size(130, 40), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(255, 125, 71), ForeColor = Color.FromArgb(22, 8, 3), Font = new Font("Segoe UI Semibold", 11f) };

@@ -10,7 +10,7 @@ As setas abrem o painel completo; **Esc** recolhe. Na primeira vez, clique em Pe
 
 Sem chave de API, direto no computador:
 
-- "Me lembre de ligar para a mãe amanhã às 7" ou "...todo dia às 8 da noite"
+- "Me lembre de ligar para a mãe amanhã às 7" ou "...todo dia às oito da noite"
 - "Meus lembretes", "Que horas são?", "Que dia é hoje?"
 - "Abrir Excel", "Abrir pasta downloads", "Abra globo.com"
 - "Volume em 40%", "Aumenta o som", "Mudo", "Brilho em 70%"
@@ -75,8 +75,9 @@ O Kon não usa permissões de administrador e não move o mouse nem clica em out
 - A verificação do PC só mede; não apaga nem muda nada.
 - No automático grátis, o Kon tenta o Gemini e, se ele chegar no limite, o Groq. No plano grátis do Gemini, o Google pode usar
   o que você envia para melhorar os produtos dele.
-- IA do PC: o Ollama roda o modelo `braz` (Qwen3 8B) na placa de vídeo, sem limite e sem custo. Ele libera a placa alguns minutos depois do
-  último uso. Para refazer o modelo: `ollama pull qwen3:8b` e depois criar `braz` a partir dele com `num_ctx 8192`.
+- IA do PC: o Ollama roda o modelo `kon` (Qwen3.5 4B, uns 3 GB da placa de vídeo), sem limite e sem custo. Se ele não existir, vale o antigo `braz` (Qwen3 8B, uns 6 GB).
+  A placa é liberada alguns minutos depois do último uso. Para refazer o modelo: `ollama pull qwen3.5:4b-q4_K_M` e depois criar `kon` com `num_ctx 8192`,
+  usando só a primeira linha `FROM` de `ollama show --modelfile qwen3.5:4b-q4_K_M` (a segunda é a parte de imagens, que o Kon não usa) e as linhas `RENDERER` e `PARSER`.
 - E-mail: só leitura, com senha de app cifrada pelo Windows. O texto vai para a IA apenas quando você pede para ela ler.
 - Cotações: awesomeapi.com.br. Tradução: a frase vai para mymemory.translated.net.
 - Imagens: a descrição vai para pollinations.ai e a imagem fica em Imagens, na pasta Kon.
@@ -89,4 +90,4 @@ O Kon não usa permissões de administrador e não move o mouse nem clica em out
 ## Arquivos
 
 `braz.py` servidor local e lembretes · `comandos.py` frases em português · `acoes.py` ações no Windows ·
-`computador.py` acesso completo · `cerebro.py` conversa com o Claude ou o ChatGPT · `dados.py` armazenamento · `servicos.py` clima, notícias, música e copiados · `extras.py` cotações, contas, tradução, arquivos, gaveta, atalhos, gravação e e-mail · `conexoes.py` WhatsApp, Telegram, casa, Notion, GitHub, Zapier, imagens, vídeos e tranca · `saude.py` verificação do PC · `janela.py` ilha flutuante · `web/` interface · `testes.py` testes
+`computador.py` acesso completo · `cerebro.py` conversa com a IA · `ia_local.py` IA que vem com o Kon instalado · `ferramentas.py` o que a IA pode acionar · `dados.py` armazenamento · `servicos.py` clima, notícias, música e copiados · `extras.py` cotações, contas, tradução, arquivos, gaveta, atalhos, gravação e e-mail · `conexoes.py` WhatsApp, Telegram, casa, Notion, GitHub, Zapier, imagens, vídeos e tranca · `saude.py` verificação do PC · `janela.py` ilha flutuante · `web/` interface · `testes.py` testes

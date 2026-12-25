@@ -31,9 +31,10 @@ lic = MONTA / "licencas"
 lic.mkdir()
 shutil.copy2(PY / "LICENSE.txt", lic / "Python.txt")
 for f in (ia / "lib/ollama").glob("*LICENSE"): shutil.copy2(f, lic / (f.name + ".txt"))
-for f in (ia / "receitas/leve/blobs").iterdir():
-    if b"Apache License" in f.read_bytes(): shutil.copy2(f, lic / "Qwen3 (Apache 2.0).txt")
-(lic / "LEIA.txt").write_text("O Assistente Kon inclui: Python (PSF), Ollama (MIT, github.com/ollama/ollama) e llama.cpp (MIT). Na primeira vez, baixa o modelo Qwen3 da Alibaba Cloud (Apache 2.0) do repositório oficial do Ollama.\nAs bibliotecas do Python trazem a própria licença em python\\Lib\\site-packages.\n", encoding="utf-8")
+for qual, nome in (("leve", "Qwen3"), ("completa", "Qwen3.5")):
+    for f in (ia / "receitas" / qual / "blobs").iterdir():
+        if b"Apache License" in f.read_bytes(): shutil.copy2(f, lic / f"{nome} (Apache 2.0).txt")
+(lic / "LEIA.txt").write_text("O Assistente Kon inclui: Python (PSF), Ollama (MIT, github.com/ollama/ollama) e llama.cpp (MIT). Na primeira vez, baixa o modelo Qwen3 ou Qwen3.5 da Alibaba Cloud (Apache 2.0) do repositório oficial do Ollama.\nAs bibliotecas do Python trazem a própria licença em python\\Lib\\site-packages.\n", encoding="utf-8")
 
 from PIL import Image, ImageDraw
 k = 1024
@@ -44,7 +45,7 @@ im.save(MONTA / "braz.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256
 (MONTA / "LEIA-ME.txt").write_text("""ASSISTENTE KON
 
 - Clique no robozinho no alto da tela ou aperte Ctrl+Alt+B, e fale ou escreva.
-- Na primeira vez, o Kon baixa a inteligência certa para o seu PC (2,5 ou 5,2 GB). O resto já funciona enquanto isso.
+- Na primeira vez, o Kon baixa a inteligência certa para o seu PC (uns 2,6 GB). O resto já funciona enquanto isso.
 - Para chamar por voz, ligue em Configurações > Voz: "Atender quando eu disser Kon".
   A voz é entendida no seu PC, com um pacote de uns 130 MB que o Edge baixa depois do primeiro clique no robozinho.
 - As atualizações ficam em Configurações > Atualizações.

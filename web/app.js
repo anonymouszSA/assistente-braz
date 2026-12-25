@@ -193,18 +193,44 @@ $("iAbrir").onclick = () => api("abrir", {achado: 0}).catch(() => {});
 /* ---------- painel ---------- */
 const SECOES = {inicio: "Início", conversa: "Conversa", memoria: "Memória", tarefas: "Tarefas", lembretes: "Lembretes", habitos: "Hábitos", timers: "Timers", copiados: "Copiados", rotinas: "Rotinas", funcoes: "Funções", conexoes: "Conexões", robo: "Meu Kon", pc: "Meu PC", gravar: "Gravar tela", modo: "Modo K.O.N.", ajustes: "Configurações"};
 const SUB = {inicio: "Escreva, fale ou aperte Ctrl+Alt+B em qualquer programa", conversa: "Tudo o que vocês conversaram", memoria: "O que o Kon sabe sobre você", tarefas: "Cada tarefa feita vale 10 pontos", lembretes: "Avisos com hora marcada", habitos: "Cada dia cumprido vale 5 pontos", timers: "Contagens regressivas", copiados: "Sua gaveta de arquivos e os textos que você copiou", rotinas: "Diga o nome da rotina e o Kon faz tudo em ordem", funcoes: "Tudo o que você pode pedir", conexoes: "Ligue o Kon ao celular, ao WhatsApp e a outros serviços", robo: "As mudanças aparecem na hora no topo da tela", pc: "Uma olhada geral, sem mudar nada", gravar: "Os vídeos ficam em Vídeos, na pasta Kon", modo: "Toque na onda e fale", ajustes: ""};
-let secao = "inicio";
-Object.entries(SECOES).forEach(([k, t]) => {
-  const b = k === "ajustes" ? $("irAjustes") : cria("button");
-  b.dataset.s = k; b.append(icone(k), t);
-  if (["tarefas", "habitos", "lembretes"].includes(k)) b.append(cria("span", {className: "conta", id: "n-" + k}));
-  b.onclick = () => abrir(k);
-  if (k !== "ajustes") qs("#menu nav").append(b);
+/* O menu: Início e Conversa ficam soltos; o resto mora em setores que abrem para baixo, um por vez. */
+const SETORES = {dia: ["Meu dia", ["tarefas", "lembretes", "habitos", "timers"]], guardados: ["Guardados", ["memoria", "copiados"]], automacoes: ["Automações", ["rotinas", "funcoes", "conexoes"]], computador: ["Computador", ["pc", "gravar"]], personalizar: ["Personalizar", ["robo", "modo"]]};
+Object.assign(D, {dia: "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400", guardados: "M4 4h16v5H4zM5.500 9v11h13V9M10 13h4", automacoes: "M17 3l3 3-3 3M20 6H8a4 4 0 0 0-4 4v1M7 21l-3-3 3-3M4 18h12a4 4 0 0 0 4-4v-1", computador: "M6 5h12v10H6zM3 19h18", personalizar: "M4 7h9M17 7h3M4 17h3M11 17h9M15 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z", seta: "M9.500 6l6 6-6 6"});
+let secao = "inicio", setor = pref("setor");
+const setorDe = s => Object.keys(SETORES).find(k => SETORES[k][1].includes(s));
+Object.entries(SETORES).forEach(([k, [nome]]) => {
+  const b = cria("button", {id: "setor-" + k, onclick: () => abrirSetor(setor === k ? null : k)}, icone(k), cria("span", {textContent: nome}), cria("span", {className: "conta", id: "n-" + k, hidden: true}), icone("seta"));
+  b.setAttribute("aria-controls", "itens-" + k);
+  const itens = cria("div", {id: "itens-" + k}, cria("div")); itens.setAttribute("role", "group"); itens.setAttribute("aria-labelledby", b.id);
+  qs("#menu nav").append(cria("div", {className: "setor"}, b, itens));
 });
+Object.entries(SECOES).forEach(([k, t]) => {
+  const b = k === "ajustes" ? $("irAjustes") : cria("button"), s = setorDe(k);
+  b.dataset.s = k; b.append(icone(k), t);
+  if (["tarefas", "habitos", "lembretes", "timers"].includes(k)) b.append(cria("span", {className: "conta", id: "n-" + k, hidden: true}));
+  b.onclick = () => abrir(k);
+  if (s) $("itens-" + s).firstChild.append(b); else if (k !== "ajustes") qs("#menu nav .setor").before(b);
+});
+function abrirSetor(k) {
+  if (!SETORES[k]) k = null;
+  if (k !== setor) pref("setor", k);
+  setor = k;
+  for (const s in SETORES) {
+    const b = $("setor-" + s), on = s === k;
+    b.ariaExpanded = on; $("itens-" + s).inert = !on;
+    if (!on && setorDe(secao) === s) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current"); // fechado, mas com a seção atual dentro
+  }
+  if (k) setTimeout(() => { // em janela baixa o menu rola: traz o setor aberto para a vista
+    const n = qs("#menu nav"), c = $("setor-" + k).parentNode, topo = c.offsetTop - n.offsetTop;
+    if (setor === k && n.scrollHeight > n.clientHeight) n.scrollTop = Math.min(topo, Math.max(n.scrollTop, topo + c.offsetHeight - n.clientHeight));
+  }, 240);
+}
+abrirSetor(setor);
 function abrir(s = secao, focar = true) {
   secao = s; aberto = true; clearTimeout(relogioCartao);
   todos("section.s").forEach(e => e.classList.toggle("on", e.id.toLowerCase() === "s" + s));
   todos("#menu [data-s]").forEach(b => b.dataset.s === s ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+  abrirSetor(setorDe(s) || setor);
   $("titulo").textContent = s === "inicio" ? (est.nome ? `Olá, ${est.nome}!` : "Olá!") : SECOES[s];
   $("sub").textContent = SUB[s];
   $("compor").hidden = $("anexos").hidden = !["inicio", "conversa"].includes(s);
@@ -276,6 +302,10 @@ function pinta(e) {
   $("n-tarefas").textContent = p.length; $("n-tarefas").hidden = !p.length;
   $("n-lembretes").textContent = e.lembretes.length; $("n-lembretes").hidden = !e.lembretes.length;
   $("n-habitos").textContent = `${e.habitos.filter(h => h.hoje).length}/${e.habitos.length}`; $("n-habitos").hidden = !e.habitos.length;
+  $("n-timers").textContent = e.timers.length; $("n-timers").hidden = !e.timers.length;
+  const noDia = [[p, "tarefa pendente", "tarefas pendentes"], [e.lembretes, "lembrete", "lembretes"], [e.timers, "timer", "timers"]].filter(([l]) => l.length);
+  $("n-dia").textContent = noDia.reduce((n, [l]) => n + l.length, 0); $("n-dia").hidden = !noDia.length;
+  $("setor-dia").title = noDia.map(([l, um, mais]) => `${l.length} ${l.length === 1 ? um : mais}`).join(", ");
   $("nv").textContent = "Nv " + (1 + Math.floor(e.pontos / 100)); $("nvBarra").style.width = e.pontos % 100 + "%";
   $("dica").textContent = e.sempre_ouvir ? "Diga “Kon”" : "Ctrl+Alt+B para falar";
   pintaIa(e, ia); pintaVersao(e);
@@ -300,7 +330,8 @@ $("abaTopo").onclick = () => { abaAberta = !abaAberta; pintaAba(est.tarefas.filt
 const atualizar = async () => pinta(await api("estado"));
 function contar() { // uma vez por segundo
   const agora = new Date(), t = est?.timers?.[0];
-  $("rHora").textContent = t ? "⏱ " + contagem(Math.max(0, new Date(t.fim) - agora) / 1000) : hhmm(agora);
+  const hora = t ? "⏱ " + contagem(Math.max(0, new Date(t.fim) - agora) / 1000) : hhmm(agora);
+  if ($("rHora").textContent !== hora) $("rHora").textContent = hora; // escrever o mesmo texto também redesenha
   todos("#timers .it").forEach(l => { if (l.dataset.fim) qs("b", l).textContent = contagem(Math.max(0, new Date(l.dataset.fim) - agora) / 1000); });
   if (atual === "vRelogio") relogio();
   if (atual === "vTimer") cartaoTimer();
@@ -458,10 +489,12 @@ function abrirMic() {
     await ctx.resume();
     mic = {fluxo, ctx, trilha: saida.stream.getAudioTracks()[0]};
     fluxo.getAudioTracks()[0].onended = fecharMic;
+    olharAparelhos();
   })().catch(() => {}).finally(() => { abrindoMic = null; });
 }
 function fecharMic() { mic?.fluxo.getTracks().forEach(x => x.stop()); mic?.ctx.close().catch(() => {}); mic?.trilha.stop(); mic = null; }
-navigator.mediaDevices?.addEventListener("devicechange", () => { if (!mic) return; fecharMic(); if (modo === "vigia") { pararOuvir(); setTimeout(vigiar, 1000); } });
+let deOlho = false; // vigiar os aparelhos de som acorda dois serviços do Edge: só depois que o microfone abre
+const olharAparelhos = () => { if (deOlho) return; deOlho = true; navigator.mediaDevices.addEventListener("devicechange", () => { if (!mic) return; fecharMic(); if (modo === "vigia") { pararOuvir(); setTimeout(vigiar, 1000); } }); };
 function prepararVoz() {
   return preparando ??= (async () => {
     if (!Rec?.available || !Rec.install) return;
@@ -805,8 +838,8 @@ function pintaVersao(e) {
   });
   const t = $("trocaIa"); t.hidden = !i || baixando || !i.pronto;
   if (!t.hidden) {
-    const outra = i.pronto === "leve" ? "completa" : "leve", m = i.modelos[outra];
-    qs("span", t).textContent = `Inteligência instalada: ${i.modelos[i.pronto].nome}. ` + (outra === "completa" ? "A Completa responde melhor, mas pede placa de vídeo de 8 GB." : "A Leve é mais rápida em PCs simples.");
+    const outra = i.pronto === "completa" ? "leve" : "completa", m = i.modelos[outra];
+    qs("span", t).textContent = `Inteligência instalada: ${i.modelos[i.pronto].nome}. ` + (outra === "completa" ? "A Completa entende melhor os pedidos, mas pede placa de vídeo de 6 GB." : "A Leve é mais rápida em PCs simples.");
     qs("button", t).textContent = `Trocar pela ${m.nome} (${String(m.gb).replace(".", ",")} GB)`; qs("button", t).onclick = tenta(async () => pinta(await api("baixar_ia", {qual: outra})));
   }
   clearTimeout(vigiaVersao);
@@ -982,12 +1015,12 @@ $("procuraMemoria").oninput = pintaMapa;
 $("verMapa").onclick = () => { memoriaEmMapa = true; pintaMapa(); }; $("verLista").onclick = () => { memoriaEmMapa = false; pintaMapa(); };
 
 /* ---------- busca no painel ---------- */
-const PROCURAVEIS = [...Object.entries(SECOES).map(([k, t]) => [t, SUB[k], () => abrir(k)]),
+const PROCURAVEIS = [...Object.entries(SECOES).map(([k, t]) => [t, [SETORES[setorDe(k)]?.[0], SUB[k]].filter(Boolean).join(" · "), () => abrir(k)]),
   ...[["Seu nome", "aNome"], ["Cidade do clima", "aCidade"], ["Música preferida", "aPreferida"], ["Qual IA usar, chave da API, Gemini, Groq, ChatGPT, Claude", "modos"], ["Pesquisar na web", "web"], ["Atender “Kon”", "vigia"], ["Ler respostas em voz alta", "falar"], ["Continuar ouvindo", "seguir"], ["Trocar a voz", "voz"], ["Esconder a ilha", "sumir"], ["Tarefas no canto da tela", "verAba"], ["E-mail, Gmail", "cxEmail"], ["Tranca, PIN, rosto, Windows Hello", "cxTranca"], ["Contatos do WhatsApp", "cNome"], ["Encerrar o Kon", "encerrar"]].map(([t, id]) => [t, "Configurações", () => { abrir("ajustes"); $(id).scrollIntoView({block: "center"}); $(id).focus?.(); }]),
   ...["Cor do robozinho", "Olhos", "Acessórios, coroa, boné, laço", "Tamanho na ilha"].map(t => [t, "Meu Kon", () => abrir("robo")]), ...FUNCOES.map(f => [f[1], f.slice(2).join(", "), () => abrir("funcoes")])];
 const liso = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 $("busca").oninput = () => {
-  const q = liso($("busca").value.trim()), achou = q ? PROCURAVEIS.filter(p => q.split(/\s+/).every(w => liso(p[0] + " " + p[1]).includes(w))).slice(0, 9) : [];
+  const q = liso($("busca").value.trim()), achou = q ? PROCURAVEIS.filter(p => q.split(/\s+/).every(w => liso(p[0] + " " + p[1]).includes(w))).sort((a, b) => liso(b[0]).includes(q) - liso(a[0]).includes(q)).slice(0, 9) : []; // primeiro o que tem a busca no nome
   qs("#menu nav").hidden = !!q; $("buscados").hidden = !q;
   $("buscados").replaceChildren(...(achou.length ? achou.map(p => cria("button", {onclick: () => { $("busca").value = ""; $("busca").oninput(); p[2](); }}, cria("b", {textContent: p[0]}), cria("small", {className: "corta", textContent: p[1]}))) : [cria("p", {className: "vazio", textContent: "Nada encontrado."})]));
 };
