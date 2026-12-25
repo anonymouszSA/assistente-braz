@@ -828,6 +828,18 @@ CORTADA = " (A resposta foi cortada por ser longa demais.)"
 INCOMPLETA = "Não consegui concluir esse pedido. Tente dividir em partes menores."
 
 
+def _noticias_na_tela():
+    c = servicos.cartao()
+    return c["noticias"] if c and c["tipo"] == "noticias" else None
+
+
+def _so_noticias(pergunta):
+    """As notícias têm tela e voz próprias: não espera a IA escrever a lista. Se o pedido tinha mais coisas, ela continua."""
+    lista = _noticias_na_tela()
+    if lista and not re.search(r"\b(?:e|depois|também)\b", pergunta.partition("]\n")[2] or pergunta, re.I):
+        return f"Separei {len(lista)} notícias."
+
+
 def _perguntar_claude(cliente, modelo, instrucoes, historico, pergunta, anexos, pesquisa, ferramentas, esforco, passos):
     ferramentas = list(ferramentas)
     if pesquisa:
@@ -837,7 +849,7 @@ def _perguntar_claude(cliente, modelo, instrucoes, historico, pergunta, anexos, 
         extras = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
 
     final = None
-    for final in cliente.beta.messages.tool_runner(
+    corrida = cliente.beta.messages.tool_runner(
         model=modelo,
         max_tokens=16000,
         system=instrucoes,
@@ -847,8 +859,13 @@ def _perguntar_claude(cliente, modelo, instrucoes, historico, pergunta, anexos, 
         output_config={"effort": esforco},
         max_iterations=passos,
         **extras,
-    ):
+    )
+    for final in corrida:
         parada.conferir()  # antes de usar as ferramentas pedidas
+        if any(b.type == "tool_use" and b.name == "mostrar_noticias" for b in final.content):
+            corrida.generate_tool_call_response()  # usa agora; o resultado fica guardado e nada roda duas vezes
+            if pronto := _so_noticias(pergunta):
+                return pronto
 
     resposta = "".join(b.text for b in final.content if b.type == "text").strip()
     if final.stop_reason == "refusal":
@@ -929,7 +946,8 @@ def _escrever_ao_vivo(cliente, opcoes):
             fim = c.finish_reason or fim
             if c.delta.content:
                 texto += c.delta.content
-                parada.publicar(texto.lstrip())
+                if not _noticias_na_tela():
+                    parada.publicar(texto.lstrip())
             for t in c.delta.tool_calls or []:
                 junta = chamadas.setdefault(t.index, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
                 junta["id"] = t.id or junta["id"]
@@ -993,6 +1011,8 @@ def _perguntar_compativel(cliente, provedor, modelo, instrucoes, historico, perg
             mensagens.append({"role": "tool", "tool_call_id": c.id, "content": saida})
             if figuras:
                 mensagens.append({"role": "user", "content": [{"type": "image_url", "image_url": {"url": f}} for f in figuras]})
+        if pronto := _so_noticias(pergunta):
+            return pronto
     return INCOMPLETA
 
 
@@ -1035,6 +1055,8 @@ def _perguntar_openai(cliente, modelo, instrucoes, historico, pergunta, anexos, 
             recusou = any(p.type == "refusal" for i in r.output if i.type == "message" for p in i.content)
             return resposta or (RECUSA if recusou else "")
         entrada = entrada + list(r.output) + [_usar_ferramenta(c, disponiveis) for c in chamadas]
+        if pronto := _so_noticias(pergunta):
+            return pronto
     return INCOMPLETA
 
 

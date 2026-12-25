@@ -309,11 +309,11 @@ def _organizar(texto, n, casa, agora, em_rotina):
             return "De qual cidade? Diga, por exemplo, clima em Vitória. Eu guardo para as próximas vezes."
         servicos.mostrar("clima", clima=c)
         return servicos.falar_clima(c)
-    if m := casa(r"(?:(?:me )?(?:diga|fal[ae]|mostr[ae]|quais (?:sao )?) ?)?(?:as )?(?:ultimas )?noticias (?:sobre|de|da|do|em) (" + "|".join(servicos.TEMAS) + r")(?: de hoje| hoje)?"):
+    if (m := re.search(r"\b(?:sobre|de|da|do|em) (" + "|".join(servicos.TEMAS) + r")\b", n)) and _quer_noticias(n[:m.start()] + n[m.end():]):
         lista = servicos.noticias(m[1])
         servicos.mostrar("noticias", noticias=lista)
         return f"Separei {len(lista)} notícias de {parte(m)}."
-    if casa(r"(?:(?:me )?(?:diga|fal[ae]|mostr[ae]|le[ia]*|quais (?:sao )?|resum[ao]|da)\s*(?:me )?)?(?:(?:as |um )?(?:principais |ultimas )?(?:noticias|manchetes)|(?:o )?resumo(?: das noticias| do dia)?)(?: de hoje| do dia| hoje)?|o que (?:esta|ta) acontecendo(?: no (?:brasil|mundo))?"):
+    if _quer_noticias(n) or casa(r"(?:(?:me )?(?:diga|fal[ae]|mostr[ae]|le[ia]*|quais (?:sao )?|resum[ao]|da)\s*(?:me )?)?(?:(?:as |um )?(?:principais |ultimas )?(?:noticias|manchetes)|(?:o )?resumo(?: das noticias| do dia)?)(?: de hoje| do dia| hoje)?|o que (?:esta|ta) acontecendo(?: no (?:brasil|mundo))?"):
         lista = servicos.noticias()
         servicos.mostrar("noticias", noticias=lista)
         return f"Separei {len(lista)} notícias."
@@ -418,6 +418,25 @@ SECOES_NOMES = {"tarefas": "tarefas", "lembretes": "lembretes", "habitos": "háb
 SECOES = {"painel": "inicio", "inicio": "inicio", "conversa": "conversa", "conversas": "conversa", "memoria": "memoria", "tarefas": "tarefas",
           "lembretes": "lembretes", "habitos": "habitos", "timers": "timers", "copiados": "copiados", "rotinas": "rotinas", "funcoes": "funcoes", "conexoes": "conexoes", "celular": "conexoes", "gaveta": "copiados", "meu kon": "robo", "personalizar": "robo",
           "ajustes": "ajustes", "configuracoes do kon": "ajustes"}
+
+
+# Palavras que cabem num pedido simples de notícias. Com qualquer outra ("notícias falsas", "notícias da Maria"), quem responde é a IA.
+_PEDE_NOTICIAS = set("""
+    noticia noticias manchete manchetes principal principais ultima ultimas importante importantes relevante relevantes destaque destaques recente recentes nova novas mais
+    me mim nos pra para por favor gentileza e a as o os um uma umas de da do das dos no na em que qual quais sao tem teve ai aqui la agora hoje dia manha tarde noite
+    ja so ver veja saber ouvir escutar ler le leia quero queria gostaria pode poderia consegue voce mostra mostre mostrar diga diz dizer fala fale falar pega pegue pegar
+    dar traz traga trazer busca busque buscar procura procure procurar passa passe passar conta conte contar abre abra abrir apresenta apresente apresentar resume resuma
+    resumir resumo manda mande lista liste listar separa separe coloca coloque bota atualiza atualize brasil mundo g1 jornal oi ola bom boa ok entao
+""".split())
+
+
+def _quer_noticias(n):
+    palavras = re.findall(r"\w+", n)
+    if not {"noticia", "noticias", "manchete", "manchetes"} & set(palavras) or palavras[0] in ("para", "nao"):  # "para as notícias" é para parar
+        return False
+    estranhas = [i for i, p in enumerate(palavras) if p not in _PEDE_NOTICIAS]
+    # a escuta às vezes erra o começo: "me dê as notícias de hoje" chega como "mideias notícias de hoje"
+    return not estranhas or estranhas == [0] and bool(re.search(r"noticias.* (?:de hoje|do dia)\b", n)) and not re.match(r"par|cheg|fech|pul|cal|cancel|tir|apag", n)
 
 
 def executar(texto, agora=None, em_rotina=False):

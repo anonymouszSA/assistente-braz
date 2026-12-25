@@ -931,6 +931,20 @@ class Novidades(unittest.TestCase):
                       "o que você acha das notícias falsas", "termine a frase: água mole"):
             self.assertIsNone(self.diz(frase), frase)
 
+    def test_pedidos_de_noticias(self):
+        with mock.patch.object(servicos, "noticias", return_value=[{}] * 5) as n:
+            for frase in ("Pega as notícias importantes de hoje.", "Mideias notícias de hoje, e favor.", "me dê as notícias", "quero ver as últimas notícias do Brasil",
+                          "Kon, você pode me mostrar as principais notícias do dia, por favor?", "Qual a notícia mais importante de hoje?"):
+                servicos.novo_pedido()
+                self.assertEqual(self.diz(frase), "Separei 5 notícias.", frase)
+                self.assertEqual(servicos.cartao()["tipo"], "noticias")
+                n.assert_called_with()
+            self.assertEqual(self.diz("pega as últimas notícias de política pra mim"), "Separei 5 notícias de política.")
+            n.assert_called_with("politica")
+        for frase in ("para as notícias", "pare as notícias de hoje", "não quero notícias", "tem notícias da Maria?", "abra as notícias e o YouTube",
+                      "toda vez que eu der bom dia, apresente a notícia do dia", "o que você acha das notícias falsas"):
+            self.assertIsNone(self.diz(frase), frase)
+
     def test_busca_de_musica(self):
         pagina = b"url=/l/?uddg=https%3A%2F%2Fwww.youtube.com%2Fwatch%2FXWyLvXr__ac&rut=1"
         info = json.dumps({"title": "Blue", "author_name": "Eiffel 65 - Topic"}).encode()
@@ -1266,6 +1280,19 @@ class Rapidez(unittest.TestCase):
             with self.assertRaises(parada.Parado):
                 cerebro._escrever_ao_vivo(self.cliente({"content": "a"}), {})
         self.assertEqual(parada.parcial("v1"), "")
+
+    def test_noticias_sem_texto_antes(self):
+        t = {"tool_calls": [{"index": 0, "id": "a", "type": "function", "function": {"name": "mostrar_noticias", "arguments": "{}"}}]}
+        lista = [{"titulo": "A", "resumo": "B"}] * 5
+        for pergunta, resposta, voltas in (("o que rolou por aí", "Separei 5 notícias.", 1), ("o que rolou e que horas são", "Aqui estão. São dez.", 2)):
+            c, falas = self.cliente(), []
+            c.chat.completions.create.side_effect = [self.cliente(t, fim="tool_calls").chat.completions.create(), self.cliente({"content": "Aqui estão. São dez."}).chat.completions.create()]
+            with mock.patch.object(servicos, "noticias", return_value=lista), mock.patch.object(parada, "publicar", side_effect=falas.append), parada.pedido("n1"):
+                servicos.novo_pedido()
+                r = cerebro._perguntar_compativel(c, "local", "braz", "", [], f"[Agora: quinta, 2026-12-24 10:00]\n{pergunta}", [], cerebro.FERRAMENTAS, 5, [])
+                self.assertEqual(servicos.cartao()["tipo"], "noticias")
+            self.assertEqual((r, falas, c.chat.completions.create.call_count), (resposta, [], voltas), pergunta)
+        servicos.novo_pedido()
 
 
 if __name__ == "__main__":

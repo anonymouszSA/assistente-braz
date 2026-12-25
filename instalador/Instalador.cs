@@ -14,7 +14,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Instalador do Assistente Kon")]
 [assembly: AssemblyProduct("Assistente Kon")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.4.1.0")]
 
 /// O pacote vai no fim do próprio instalador: [programa][zip][tamanho do zip][SHA-256 do zip]["BRAZPACK"].
 class Pacote : Stream {
